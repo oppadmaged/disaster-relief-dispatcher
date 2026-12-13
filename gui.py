@@ -1,0 +1,541 @@
+from __future__ import annotations
+
+import queue
+import threading
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+import json
+from typing import Literal
+
+from alg1_solvers import run_simulated_annealing, run_tabu_search
+from alg2_solvers import run_genetic_algorithm, run_hill_climbing
+from benchmark import run_comparison
+from core import generate_initial_state
+from dashboard import DashboardPanel
+from environment import (
+    build_scenario,
+    generate_scenario,
+    load_scenario,
+    save_scenario,
+    validate_fleet_capacity,
+)
+from models import RoadEdge, RoadStatus, Scenario, SolverConfig, State, Village
+
+
+class DisasterDispatchApp(tk.Tk):
+    def __init__(self) -> None:
+        super().__init__()
+        self.title("Disaster Relief Aid Truck Dispatcher")
+        self.geometry("1280x760")
+
+        self.scenario: Scenario | None = None
+        self.initial_state: State | None = None
+        self.running = False
+        self.run_generation = 0
+        self.stop_event = threading.Event()
+        self.update_queue: queue.Queue = queue.Queue()
+        self.truck_colors = ["#1f77b4", "#2ca02c", "#9467bd", "#8c564b", "#17becf"]
+        self.control_column = 0
+
+        self.control_panel = ttk.Frame(self)
+        self.control_panel.pack(side="top", fill="x", padx=8, pady=8)
+        self.canvas = tk.Canvas(self, bg="white")
+        self.canvas.pack(side="left", fill="both", expand=True, padx=8, pady=8)
+        self.dashboard_panel = DashboardPanel(self)
+        self.dashboard_panel.pack(side="right", fill="both", padx=8, pady=8)
+
+        self.num_villages_scale = self._scale(
+            "Affected villages",
+            1,
+            30,
+            10,
+        )
+        self.num_trucks_scale = self._scale(
+            "Relief trucks",
+            1,
+            10,
+            3,
+        )
+        self.capacity_scale = self._scale(
+            "Truck capacity",
+            10,
+            500,
+            100,
+        )
+        self.initial_temp_scale = self._scale(
+            "Initial temperature",
+            1,
+            5000,
+            1000,
+        )
+        self.cooling_scale = self._scale(
+            "Cooling rate",
+            500,
+            999,
+            995,
+        )
+        self.iterations_scale = self._scale(
+            "Iterations",
+            1,
+            5000,
+            500,
+        )
+
+        ttk.Label(self.control_panel, text="Algorithm").grid(
+            row=0,
+            column=12,
+            padx=4,
+            pady=2,
+        )
+        self.algorithm_combo = ttk.Combobox(
+            self.control_panel,
+            state="readonly",
+            values=[
+                "Simulated Annealing",
+                "Tabu Search",
+                "Hill Climbing",
+                "Genetic Algorithm",
+            ],
+            width=22,
+        )
+        self.algorithm_combo.set("Simulated Annealing")
+        self.algorithm_combo.grid(row=1, column=12, padx=4, pady=2)
+
+        buttons = [
+            ("Generate", self.generate_scenario),
+            ("Manual", self.open_manual_scenario),
+            ("Run Algorithm", self.run_algorithm),
+            ("Run Comparison", self.run_comparison),
+            ("Stop", self.stop_running),
+            ("Reset", self.reset_simulation),
+            ("Load JSON", self.load_scenario),
+            ("Save JSON", self.save_scenario),
+        ]
+        for column, (text, command) in enumerate(buttons, start=13):
+            ttk.Button(
+                self.control_panel,
+                text=text,
+                command=command,
+            ).grid(row=1, column=column, padx=3, pady=2)
+
+        self.generate_scenario()
+        self.after(30, self.poll_queue)
+
+    def open_manual_scenario(self) -> None:
+        if self.running:
+            return
+
+        window = tk.Toplevel(self)
+        window.title("Manual Scenario JSON")
+        window.geometry("720x520")
+
+        instructions = (
+            "Provide nodes and edges. The depot must have id 0 and demand 0.\n"
+            "Road status must be available, damaged, or blocked."
+        )
+        ttk.Label(window, text=instructions).pack(anchor="w", padx=10, pady=8)
+        text = tk.Text(window, wrap="none")
+        text.pack(fill="both", expand=True, padx=10, pady=8)
+        text.insert(
+            "1.0",
+            json.dumps(
+                {
+                    "nodes": [
+                        {"id": 0, "x": 50, "y": 50, "population": 0, "demand": 0},
+                        {"id": 1, "x": 20, "y": 30, "population": 500, "demand": 20},
+                        {"id": 2, "x": 80, "y": 70, "population": 700, "demand": 25},
+                    ],
+                    "edges": [
+                        {"u": 0, "v": 1, "status": "available", "distance": 36.0},
+                        {"u": 0, "v": 2, "status": "available", "distance": 36.0},
+                        {"u": 1, "v": 2, "status": "available", "distance": 72.0},
+                    ],
+                    "seed": 101,
+                },
+                indent=2,
+            ),
+        )
+
+        def apply_scenario() -> None:
+            try:
+                payload = json.loads(text.get("1.0", "end"))
+                nodes = [Village(**node) for node in payload["nodes"]]
+                edges = [
+                    RoadEdge(
+                        u=edge["u"],
+                        v=edge["v"],
+                        status=RoadStatus(edge["status"]),
+                        distance=float(edge["distance"]),
+                    )
+                    for edge in payload["edges"]
+                ]
+                scenario = build_scenario(
+                    nodes,
+                    edges,
+                    payload.get("seed"),
+                )
+                config = self._config()
+                valid, reason = validate_fleet_capacity(
+                    scenario,
+                    config.num_trucks,
+                    config.truck_capacity,
+                )
+                if not valid:
+                    messagebox.showerror(
+                        "Invalid fleet capacity",
+                        reason,
+                    )
+                    return
+                self.scenario = scenario
+                self.initial_state = generate_initial_state(
+                    scenario,
+                    config,
+                    seed=scenario.seed,
+                )
+                self.reset_simulation()
+                self.draw_map()
+                window.destroy()
+            except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
+                messagebox.showerror(
+                    "Invalid scenario",
+                    str(error),
+                )
+
+        ttk.Button(window, text="Apply", command=apply_scenario).pack(pady=8)
+
+    def _scale(
+        self,
+        label: str,
+        minimum: int,
+        maximum: int,
+        default: int,
+    ) -> tk.Scale:
+        frame = ttk.Frame(self.control_panel)
+        frame.grid(
+            row=0,
+            rowspan=2,
+            column=self.control_column,
+            padx=3,
+            pady=2,
+        )
+        self.control_column += 1
+        ttk.Label(frame, text=label).pack()
+        scale = tk.Scale(
+            frame,
+            from_=minimum,
+            to=maximum,
+            orient="horizontal",
+            resolution=1,
+        )
+        scale.set(default)
+        scale.pack()
+        return scale
+
+    def _config(self) -> SolverConfig:
+        return SolverConfig(
+            num_trucks=int(self.num_trucks_scale.get()),
+            truck_capacity=float(self.capacity_scale.get()),
+            max_iterations=int(self.iterations_scale.get()),
+            initial_temp=float(self.initial_temp_scale.get()),
+            cooling_rate=float(self.cooling_scale.get()) / 1000.0,
+        )
+
+    def generate_scenario(self) -> None:
+        if self.running:
+            return
+        config = self._config()
+        seed = None
+        self.scenario = generate_scenario(
+            int(self.num_villages_scale.get()),
+            config.num_trucks,
+            config.truck_capacity,
+            seed=seed,
+        )
+        self.initial_state = generate_initial_state(
+            self.scenario,
+            config,
+            seed=self.scenario.seed,
+        )
+        self.reset_simulation()
+        self.draw_map()
+
+    def load_scenario(self) -> None:
+        if self.running:
+            return
+        path = filedialog.askopenfilename(
+            title="Load disaster scenario",
+            filetypes=[("JSON", "*.json")],
+        )
+        if not path:
+            return
+        self.scenario = load_scenario(path)
+        config = self._config()
+        self.initial_state = generate_initial_state(
+            self.scenario,
+            config,
+            seed=self.scenario.seed,
+        )
+        self.reset_simulation()
+        self.draw_map()
+
+    def save_scenario(self) -> None:
+        if self.scenario is None:
+            return
+        path = filedialog.asksaveasfilename(
+            title="Save disaster scenario",
+            defaultextension=".json",
+            filetypes=[("JSON", "*.json")],
+        )
+        if path:
+            save_scenario(self.scenario, path)
+
+    def _canvas_position(self, village) -> tuple[float, float]:
+        width = max(1, self.canvas.winfo_width())
+        height = max(1, self.canvas.winfo_height())
+        padding = 40
+        x = padding + village.x / 100.0 * (width - 2 * padding)
+        y = height - padding - village.y / 100.0 * (height - 2 * padding)
+        return x, y
+
+    def draw_map(self, routes: list[list[int]] | None = None) -> None:
+        self.canvas.delete("all")
+        if self.scenario is None:
+            return
+
+        colors = {
+            RoadStatus.AVAILABLE: "#7aa17a",
+            RoadStatus.DAMAGED: "#f0a040",
+            RoadStatus.BLOCKED: "#d9534f",
+        }
+        for edge in self.scenario.edges:
+            u = self.scenario.nodes[edge.u]
+            v = self.scenario.nodes[edge.v]
+            u_point = self._canvas_position(u)
+            v_point = self._canvas_position(v)
+            options = {"fill": colors[edge.status], "width": 2}
+            if edge.status == RoadStatus.DAMAGED:
+                options["dash"] = (6, 4)
+            if edge.status == RoadStatus.BLOCKED:
+                options["dash"] = (2, 4)
+            self.canvas.create_line(
+                u_point[0],
+                u_point[1],
+                v_point[0],
+                v_point[1],
+                **options,
+            )
+
+        if routes:
+            for truck_index, route in enumerate(routes):
+                if not route:
+                    continue
+                nodes = [0] + route + [0]
+                for u, v in zip(nodes, nodes[1:]):
+                    path = self.scenario.shortest_paths[u][v]
+                    for source, target in zip(path, path[1:]):
+                        source_village = self.scenario.nodes[source]
+                        target_village = self.scenario.nodes[target]
+                        source_point = self._canvas_position(source_village)
+                        target_point = self._canvas_position(target_village)
+                        self.canvas.create_line(
+                            source_point[0],
+                            source_point[1],
+                            target_point[0],
+                            target_point[1],
+                            fill=self.truck_colors[
+                                truck_index % len(self.truck_colors)
+                            ],
+                            width=4,
+                        )
+
+        depot = self.scenario.nodes[0]
+        depot_point = self._canvas_position(depot)
+        self.canvas.create_rectangle(
+            depot_point[0] - 8,
+            depot_point[1] - 8,
+            depot_point[0] + 8,
+            depot_point[1] + 8,
+            fill="#111111",
+        )
+        self.canvas.create_text(
+            depot_point[0],
+            depot_point[1] - 14,
+            text="Depot",
+        )
+
+        for village in self.scenario.villages:
+            village_point = self._canvas_position(village)
+            self.canvas.create_oval(
+                village_point[0] - 7,
+                village_point[1] - 7,
+                village_point[0] + 7,
+                village_point[1] + 7,
+                fill="#4d79ff",
+            )
+            self.canvas.create_text(
+                village_point[0],
+                village_point[1] - 14,
+                text=(
+                    f"V{village.id}\n"
+                    f"Pop: {village.population} | Dem: {village.demand:g}"
+                ),
+            )
+
+    def run_algorithm(self) -> None:
+        if self.running:
+            return
+        scenario = self.scenario
+        initial_state = self.initial_state
+        if scenario is None or initial_state is None:
+            return
+        config = self._config()
+        algorithm = self.algorithm_combo.get()
+        runners = {
+            "Simulated Annealing": run_simulated_annealing,
+            "Tabu Search": run_tabu_search,
+            "Hill Climbing": run_hill_climbing,
+            "Genetic Algorithm": run_genetic_algorithm,
+        }
+        runner = runners[algorithm]
+        self.running = True
+        self.run_generation += 1
+        generation = self.run_generation
+        self.stop_event = threading.Event()
+        self._set_controls("disabled")
+
+        def execute() -> None:
+            def callback(
+                iteration,
+                current_state,
+                current_cost,
+                best_state,
+                best_cost,
+                metrics,
+            ) -> None:
+                if generation == self.run_generation:
+                    self.update_queue.put((iteration, metrics, best_state))
+
+            output = runner(
+                scenario,
+                config,
+                initial_state.copy(),
+                run_seed=(scenario.seed or 0) + 20000,
+                callback=callback,
+                stop_event=self.stop_event,
+            )
+            if generation == self.run_generation:
+                self.update_queue.put(("output", output))
+
+        threading.Thread(target=execute, daemon=True).start()
+
+    def run_comparison(self) -> None:
+        if self.running:
+            return
+        scenario = self.scenario
+        initial_state = self.initial_state
+        if scenario is None or initial_state is None:
+            return
+        config = self._config()
+        self.running = True
+        self.run_generation += 1
+        generation = self.run_generation
+        self.stop_event = threading.Event()
+        self._set_controls("disabled")
+
+        def execute() -> None:
+            results = run_comparison(
+                scenario,
+                config,
+                initial_state,
+                run_seed=(scenario.seed or 0) + 30000,
+                stop_event=self.stop_event,
+            )
+            if generation == self.run_generation:
+                self.update_queue.put(("comparison", results))
+
+        threading.Thread(target=execute, daemon=True).start()
+
+    def stop_running(self) -> None:
+        if not self.running:
+            return
+        self.stop_event.set()
+
+    def show_comparison(self, results: dict) -> None:
+        window = tk.Toplevel(self)
+        window.title("Algorithm Comparison")
+
+        columns = (
+            "Algorithm",
+            "Distance",
+            "Violations",
+            "Evaluations",
+            "Time (s)",
+        )
+        table = ttk.Treeview(window, columns=columns, show="headings", height=4)
+        for column in columns:
+            table.heading(column, text=column)
+            table.column(column, width=150, anchor="center")
+        table.pack(fill="both", expand=True, padx=12, pady=12)
+
+        for algorithm, output in results.items():
+            table.insert(
+                "",
+                "end",
+                values=(
+                    algorithm,
+                    f"{output['total_distance']:.2f}",
+                    output["violations"],
+                    output["function_evaluations"],
+                    f"{output['execution_time']:.3f}",
+                ),
+            )
+
+    def reset_simulation(self) -> None:
+        self.stop_event.set()
+        self.run_generation += 1
+        self.running = False
+        self._set_controls("normal")
+        self.dashboard_panel.reset()
+        while True:
+            try:
+                self.update_queue.get_nowait()
+            except queue.Empty:
+                break
+        if self.initial_state is not None:
+            self.draw_map(self.initial_state.routes)
+
+    def _set_controls(self, state: Literal["normal", "disabled"]) -> None:
+        for child in self.control_panel.winfo_children():
+            if isinstance(child, (tk.Button, ttk.Button, tk.Scale)):
+                if isinstance(child, ttk.Button) and child.cget("text") == "Stop":
+                    continue
+                child.configure(state=state)
+            for descendant in child.winfo_children():
+                if isinstance(descendant, tk.Scale):
+                    descendant.configure(state=state)
+        self.algorithm_combo.configure(state="disabled" if state == "disabled" else "readonly")
+
+    def poll_queue(self) -> None:
+        latest_update = None
+        for _ in range(self.update_queue.qsize()):
+            try:
+                latest_update = self.update_queue.get_nowait()
+            except queue.Empty:
+                break
+
+        if isinstance(latest_update, tuple):
+            if len(latest_update) == 3:
+                iteration, metrics, best_state = latest_update
+                self.dashboard_panel.put_update((iteration, metrics))
+                self.draw_map(best_state.routes)
+        if isinstance(latest_update, tuple) and latest_update[0] == "output":
+            self.running = False
+            self._set_controls("normal")
+            self.draw_map(latest_update[1]["truck_routes"])
+        if isinstance(latest_update, tuple) and latest_update[0] == "comparison":
+            self.running = False
+            self._set_controls("normal")
+            self.show_comparison(latest_update[1])
+
+        self.dashboard_panel.poll_queue()
+        self.after(30, self.poll_queue)
