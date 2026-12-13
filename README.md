@@ -1,0 +1,31 @@
+# Disaster Relief Aid Truck Dispatcher
+
+A Python desktop app for planning relief deliveries from a depot to affected villages across a damaged road network. The objective is to visit every village, respect truck capacities, use available roads, and reduce total fleet distance.
+
+## What it does
+
+- Generates reproducible random scenarios or lets you create, load, and save scenarios as JSON.
+- Shows the depot, village population and demand, road conditions, and truck routes on a map.
+- Runs Simulated Annealing, Tabu Search, Hill Climbing, or a Genetic Algorithm.
+- Compares all four algorithms on the same scenario and displays route progress and performance metrics.
+
+## Run
+
+Requires Python 3.10 or later and Tkinter.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python main.py
+```
+
+On Debian or Ubuntu, install `python3-venv` and `python3-tk` if they are not already available.
+
+Generate or load a scenario, choose an algorithm, then select **Run Algorithm**. Use **Run Comparison** to compare all four algorithms on that same scenario.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests
+```
