@@ -259,3 +259,35 @@ def get_neighbors(state: State) -> list[State]:
                     neighbors.append(State(routes=candidate_routes))
 
     return neighbors
+
+
+def random_neighbor(
+    state: State,
+    rng: random.Random,
+    relocate_probability: float = 0.8,
+) -> State | None:
+    """One random neighbor (relocate, swap, or segment reversal) without building the whole neighborhood.
+
+    Relocations are the majority of the full neighborhood, so they are picked most of the time;
+    they are also the only move that can fix an overloaded truck.
+    """
+    routes = [route[:] for route in state.routes]
+    nonempty = [index for index, route in enumerate(routes) if route]
+    multi = [index for index, route in enumerate(routes) if len(route) >= 2]
+    can_relocate = bool(nonempty) and len(routes) > 1
+    if not can_relocate and not multi:
+        return None
+
+    if can_relocate and (not multi or rng.random() < relocate_probability):
+        source = rng.choice(nonempty)
+        target = rng.choice([index for index in range(len(routes)) if index != source])
+        village_id = routes[source].pop(rng.randrange(len(routes[source])))
+        routes[target].insert(rng.randint(0, len(routes[target])), village_id)
+    else:
+        index = rng.choice(multi)
+        left, right = sorted(rng.sample(range(len(routes[index])), 2))
+        if rng.random() < 0.5:
+            routes[index][left], routes[index][right] = routes[index][right], routes[index][left]
+        else:
+            routes[index][left:right + 1] = reversed(routes[index][left:right + 1])
+    return State(routes=routes)

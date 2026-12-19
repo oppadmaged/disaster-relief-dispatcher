@@ -13,7 +13,11 @@ from alg1_solvers import run_simulated_annealing, run_tabu_search
 from alg2_solvers import run_genetic_algorithm, run_hill_climbing
 from core import generate_initial_state
 from environment import generate_scenario
+from benchmark_stats import average_ranks, gaps, sign_test, summary
 from models import BenchmarkSummary, Scenario, SolverConfig, SolverOutput
+
+# Every algorithm in a comparison gets the same number of objective evaluations.
+EQUAL_BUDGET = 5000
 
 
 def run_comparison(
@@ -23,11 +27,12 @@ def run_comparison(
     run_seed: int = 0,
     stop_event=None,
 ) -> dict[str, SolverOutput]:
+    budget = config.max_evaluations if config.max_evaluations is not None else EQUAL_BUDGET
     comparison_config = SolverConfig(
         num_trucks=config.num_trucks,
         truck_capacity=config.truck_capacity,
-        max_iterations=config.max_iterations,
-        max_evaluations=config.max_evaluations,
+        max_iterations=budget,  # not the limiting factor: evaluations are
+        max_evaluations=budget,
         initial_temp=config.initial_temp,
         cooling_rate=config.cooling_rate,
         tabu_tenure=config.tabu_tenure,
@@ -56,7 +61,7 @@ def run_comparison(
 def summarize_algorithm(
     algorithm: str,
     run_records: list[dict],
-    quality_target: float | None = None,
+    quality_target: float | list[float | None] | None = None,
 ) -> BenchmarkSummary:
     feasible = [
         record
@@ -72,18 +77,17 @@ def summarize_algorithm(
         for record in run_records
     ]
     convergence_evaluations: list[float] = []
-    if feasible and quality_target is not None:
-        for record in feasible:
-            history = record["output"]["convergence_history"]
-            for point in history:
-                if (
-                    point.get("violations", 1) == 0
-                    and point["best_distance"] <= quality_target
-                ):
-                    convergence_evaluations.append(
-                        float(point["function_evaluations"])
-                    )
-                    break
+    if quality_target is None or isinstance(quality_target, (int, float)):
+        targets = [quality_target] * len(run_records)
+    else:
+        targets = list(quality_target)  # one target per scenario, same order as run_records
+    for record, target in zip(run_records, targets):
+        if target is None or record["output"]["violations"] != 0:
+            continue
+        for point in record["output"]["convergence_history"]:
+            if point.get("violations", 1) == 0 and point["best_distance"] <= target:
+                convergence_evaluations.append(float(point["function_evaluations"]))
+                break
     utilizations = [
         record["output"]["capacity_utilization"]
         for record in run_records
@@ -178,31 +182,61 @@ def run_repeated_experiment(
                 }
             )
 
-    all_feasible_distances = [
-        record["output"]["total_distance"]
-        for run_records in records.values()
-        for record in run_records
-        if record["output"]["violations"] == 0
-    ]
-    quality_target = (
-        min(all_feasible_distances) * 1.05
-        if all_feasible_distances
-        else None
-    )
+    # Target per scenario: within 5% of the best feasible distance ANY algorithm found on that scenario.
+    scenario_targets: list[float | None] = []
+    for index in range(len(scenario_seeds)):
+        feasible = [
+            records[name][index]["output"]["total_distance"]
+            for name in records
+            if records[name][index]["output"]["violations"] == 0
+        ]
+        scenario_targets.append(min(feasible) * 1.05 if feasible else None)
     summaries = {
         algorithm: asdict(
             summarize_algorithm(
                 algorithm,
                 run_records,
-                quality_target=quality_target,
+                quality_target=scenario_targets,
             )
         )
         for algorithm, run_records in records.items()
+    }
+
+    algorithms = list(records)
+    by_scenario = {
+        seed: {
+            name: {
+                "distance": records[name][index]["output"]["total_distance"],
+                "feasible": records[name][index]["output"]["violations"] == 0,
+            }
+            for name in algorithms
+        }
+        for index, seed in enumerate(scenario_seeds)
+    }
+    gap = gaps(by_scenario, algorithms)
+    ranks = average_ranks(gap, algorithms)
+    leader = min(algorithms, key=lambda name: ranks[name])
+    sign_tests = {}
+    for name in algorithms:
+        if name == leader:
+            continue
+        wins_leader, wins_other, ties, p_value = sign_test(gap[leader], gap[name])
+        sign_tests[name] = {
+            "wins_leader": wins_leader,
+            "wins_other": wins_other,
+            "ties": ties,
+            "p_value": p_value,
+        }
+    statistics = {
+        "per_algorithm": summary(gap, algorithms),
+        "best_average_rank": leader,
+        "sign_tests_vs_best_average_rank": sign_tests,
     }
     return {
         "scenario_seeds": scenario_seeds,
         "runs": records,
         "summaries": summaries,
+        "statistics": statistics,
     }
 
 
@@ -216,6 +250,7 @@ def save_benchmark_results(
     serializable = {
         "scenario_seeds": results["scenario_seeds"],
         "summaries": results["summaries"],
+        "statistics": results.get("statistics"),
         "runs": results["runs"],
     }
     json_destination.write_text(

@@ -5,7 +5,7 @@ import random
 import time
 from threading import Event
 
-from core import evaluate_state, get_neighbors
+from core import evaluate_state, get_neighbors, random_neighbor
 from models import (
     ConvergencePoint,
     EvaluationMetrics,
@@ -124,11 +124,10 @@ def run_simulated_annealing(
         ):
             break
 
-        neighbors = get_neighbors(current_state)
-        if not neighbors:
+        candidate = random_neighbor(current_state, rng)
+        if candidate is None:
             break
 
-        candidate = rng.choice(neighbors)
         candidate_metrics = evaluate_state(candidate, scenario, config)
         function_evaluations += 1
 
