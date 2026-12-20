@@ -3,15 +3,10 @@ __pycache__/
 .venv/
 venv/
 
-P16_Disaster Relief Aid Truck Dispatcher.pdf
-Disaster_Relief_Optimization_System.pdf
-Tech_Stack.pdf
-Team chat messages.txt
+docs/
+patches/
+*.patch
 
 data/
 results/
-fixes.patch
-tabu_fix.patch
-cleanup.patch
-dedupe_helpers.patch
 benchmark_stats (1).py
