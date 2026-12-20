@@ -1,0 +1,58 @@
+{
+  "scenarios": 30,
+  "per_algorithm": [
+    {
+      "algorithm": "Simulated Annealing",
+      "feasible_rate": 1.0,
+      "mean_gap": 1.4829039824824581,
+      "median_gap": 0.0,
+      "std_gap": 4.0306499298370495,
+      "avg_rank": 2.35
+    },
+    {
+      "algorithm": "Tabu Search",
+      "feasible_rate": 1.0,
+      "mean_gap": 0.48796296272169787,
+      "median_gap": 0.0,
+      "std_gap": 0.934904570379722,
+      "avg_rank": 2.3333333333333335
+    },
+    {
+      "algorithm": "Hill Climbing",
+      "feasible_rate": 1.0,
+      "mean_gap": 6.284369799482068,
+      "median_gap": 4.422677174646275,
+      "std_gap": 6.738070553437875,
+      "avg_rank": 3.5166666666666666
+    },
+    {
+      "algorithm": "Genetic Algorithm",
+      "feasible_rate": 1.0,
+      "mean_gap": 0.0,
+      "median_gap": 0.0,
+      "std_gap": 0.0,
+      "avg_rank": 1.8
+    }
+  ],
+  "best_average_rank": "Genetic Algorithm",
+  "sign_tests": {
+    "Simulated Annealing": {
+      "wins_leader": 10,
+      "wins_other": 0,
+      "ties": 20,
+      "p_value": 0.001953125
+    },
+    "Tabu Search": {
+      "wins_leader": 11,
+      "wins_other": 0,
+      "ties": 19,
+      "p_value": 0.0009765625
+    },
+    "Hill Climbing": {
+      "wins_leader": 21,
+      "wins_other": 0,
+      "ties": 9,
+      "p_value": 9.5367431640625e-07
+    }
+  }
+}

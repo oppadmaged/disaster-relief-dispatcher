@@ -16,13 +16,22 @@ class MoveTests(unittest.TestCase):
             neighbor, touched = apply_move(state, move)
             self.assertEqual(sorted(v for route in neighbor.routes for v in route), [1, 2, 3, 4, 5])
             self.assertTrue(touched)
-        self.assertEqual(state.routes, [[1, 2, 3], [4, 5], []])  # input untouched
+        self.assertEqual(state.routes, [[1, 2, 3], [4, 5], []])
 
     def test_relocate_touches_only_the_moved_village(self) -> None:
         state = State(routes=[[1, 2], [3]])
         neighbor, touched = apply_move(state, ("relocate", 0, 1, 1, 0))
         self.assertEqual(neighbor.routes, [[1], [2, 3]])
         self.assertEqual(touched, (2,))
+
+    def test_list_moves_has_no_duplicate_neighbor_states(self) -> None:
+        state = State(routes=[[1, 2, 3, 4], [5, 6, 7], []])
+        moves = list_moves(state)
+        signatures = {
+            tuple(tuple(route) for route in apply_move(state, move)[0].routes)
+            for move in moves
+        }
+        self.assertEqual(len(moves), len(signatures))
 
 
 class TabuSearchTests(unittest.TestCase):

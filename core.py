@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import random
 import time
 
@@ -99,6 +100,10 @@ def decode_giant_tour(
     missing = [village_id for village_id in sorted(valid_ids) if village_id not in villages]
     villages.extend(missing)
 
+    n = len(villages)
+    if n == 0:
+        return State(routes=[[] for _ in range(config.num_trucks)])
+
     demands = {
         village.id: village.demand
         for village in scenario.nodes
@@ -108,44 +113,63 @@ def decode_giant_tour(
     for village_id in villages:
         prefix_load.append(prefix_load[-1] + demands[village_id])
 
-    memo: dict[tuple[int, int], tuple[float, tuple[int, ...]]] = {}
+    dm = scenario.distance_matrix
+    seg_cost: list[list[tuple[float, int, float]]] = [
+        [(0.0, 0, 0.0)] * (n + 1) for _ in range(n + 1)
+    ]
+    for start in range(n):
+        infs = 0
+        path_dist = 0.0
+        prev = 0
+        for end in range(start + 1, n + 1):
+            vid = villages[end - 1]
+            hop = float(dm[prev, vid])
+            if math.isinf(hop):
+                infs += 1
+            elif not math.isnan(hop):
+                path_dist += hop
+            ret = float(dm[vid, 0])
+            ret_inf = 1 if math.isinf(ret) else 0
+            ret_dist = 0.0 if (math.isinf(ret) or math.isnan(ret)) else ret
+            overload = max(
+                0.0,
+                prefix_load[end] - prefix_load[start] - config.truck_capacity,
+            )
+            seg_cost[start][end] = (overload, infs + ret_inf, path_dist + ret_dist)
+            prev = vid
+
+    memo: dict[tuple[int, int], tuple[float, int, float, tuple[int, ...]]] = {}
 
     def partition(
         start: int,
         trucks_left: int,
-    ) -> tuple[float, tuple[int, ...]]:
+    ) -> tuple[float, int, float, tuple[int, ...]]:
         key = (start, trucks_left)
         if key in memo:
             return memo[key]
         if trucks_left == 0:
-            return (float("inf"), ())
-        if start == len(villages):
-            if trucks_left == 1:
-                return (0.0, (start,))
-            return (0.0, (start,) * trucks_left)
+            return (float("inf"), 0, float("inf"), ())
+        if start == n:
+            return (0.0, 0, 0.0, (n,) * trucks_left)
         if trucks_left == 1:
-            overload = max(
-                0.0,
-                prefix_load[len(villages)] - prefix_load[start] - config.truck_capacity,
-            )
-            return (overload, (len(villages),))
+            ov, infs, dist = seg_cost[start][n]
+            return (ov, infs, dist, (n,))
 
-        best_overload = float("inf")
+        best_cost = (float("inf"), 0, float("inf"))
         best_boundaries: tuple[int, ...] = ()
-        for end in range(start + 1, len(villages) + 1):
-            segment_load = prefix_load[end] - prefix_load[start]
-            overload = max(0.0, segment_load - config.truck_capacity)
-            rest_overload, rest_boundaries = partition(end, trucks_left - 1)
-            candidate_overload = overload + rest_overload
-            candidate_boundaries = (end,) + rest_boundaries
-            if candidate_overload < best_overload:
-                best_overload = candidate_overload
-                best_boundaries = candidate_boundaries
 
-        memo[key] = (best_overload, best_boundaries)
+        for end in list(range(start + 1, n + 1)) + [start]:
+            ov, infs, dist = seg_cost[start][end]
+            rest_ov, rest_infs, rest_dist, rest_boundaries = partition(end, trucks_left - 1)
+            candidate_cost = (ov + rest_ov, infs + rest_infs, dist + rest_dist)
+            if candidate_cost < best_cost:
+                best_cost = candidate_cost
+                best_boundaries = (end,) + rest_boundaries
+
+        memo[key] = (*best_cost, best_boundaries)
         return memo[key]
 
-    _, boundaries = partition(0, config.num_trucks)
+    _, _, _, boundaries = partition(0, config.num_trucks)
     routes: list[list[int]] = []
     start = 0
     for end in boundaries:
@@ -327,11 +351,7 @@ def random_neighbor(
     rng: random.Random,
     relocate_probability: float = 0.8,
 ) -> State | None:
-    """One random neighbor (relocate, swap, or segment reversal) without building the whole neighborhood.
 
-    Relocations are the majority of the full neighborhood, so they are picked most of the time;
-    they are also the only move that can fix an overloaded truck.
-    """
     routes = [route[:] for route in state.routes]
     nonempty = [index for index, route in enumerate(routes) if route]
     multi = [index for index, route in enumerate(routes) if len(route) >= 2]
@@ -355,7 +375,7 @@ def random_neighbor(
 
 
 def list_moves(state: State) -> list[tuple]:
-    """Every possible move as a small tuple, without building the neighbor states yet."""
+
     routes = state.routes
     moves: list[tuple] = []
     for source, route in enumerate(routes):
@@ -367,12 +387,14 @@ def list_moves(state: State) -> list[tuple]:
         for left in range(len(route)):
             for right in range(left + 1, len(route)):
                 moves.append(("swap", source, left, right))
-                moves.append(("reverse", source, left, right))
+
+                if right > left + 2:
+                    moves.append(("reverse", source, left, right))
     return moves
 
 
 def apply_move(state: State, move: tuple) -> tuple[State, tuple[int, ...]]:
-    """Return (new state, the villages the move touched). The input state is not changed."""
+
     routes = [route[:] for route in state.routes]
     kind = move[0]
     if kind == "relocate":

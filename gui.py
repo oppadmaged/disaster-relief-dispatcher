@@ -546,7 +546,6 @@ class DisasterDispatchApp(tk.Tk):
                 latest_update = self.update_queue.get_nowait()
             except queue.Empty:
                 break
-            # Send every progress update to the dashboard, not only the last one.
             if isinstance(latest_update, tuple) and len(latest_update) == 3:
                 self.dashboard_panel.put_update(latest_update[:2])
 

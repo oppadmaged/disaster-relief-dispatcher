@@ -21,7 +21,7 @@ class RandomNeighborTests(unittest.TestCase):
             self.assertEqual(flat, [1, 2, 3, 4, 5])
             self.assertEqual(len(neighbor.routes), 3)
             self.assertNotEqual(neighbor.routes, state.routes)
-        self.assertEqual(state.routes, [[1, 2, 3], [4, 5], []])  # input untouched
+        self.assertEqual(state.routes, [[1, 2, 3], [4, 5], []])
 
     def test_returns_none_when_no_move_exists(self) -> None:
         self.assertIsNone(random_neighbor(State(routes=[[1]]), random.Random(0)))
@@ -76,6 +76,14 @@ class ConvergenceTargetTests(unittest.TestCase):
     def test_a_single_number_still_works(self) -> None:
         record = self._record([(1, 130.0), (50, 104.0)])
         result = summarize_algorithm("X", [record], quality_target=105.0)
+        self.assertEqual(result.mean_convergence_evaluations, 50.0)
+        self.assertEqual(result.converged_runs, 1)
+
+    def test_converged_runs_excludes_stalled_runs(self) -> None:
+        converged = self._record([(1, 130.0), (50, 104.0)])
+        stalled = self._record([(1, 150.0), (50, 120.0)])
+        result = summarize_algorithm("X", [converged, stalled], quality_target=[105.0, 105.0])
+        self.assertEqual(result.converged_runs, 1)
         self.assertEqual(result.mean_convergence_evaluations, 50.0)
 
 

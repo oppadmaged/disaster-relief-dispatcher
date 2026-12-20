@@ -27,8 +27,6 @@ def build_scenario(
     if any(node.id != index for index, node in enumerate(nodes)):
         raise ValueError("Node IDs must be ordered from 0 to N.")
     node_ids = {node.id for node in nodes}
-    if len(node_ids) != len(nodes):
-        raise ValueError("Node IDs must be unique.")
     for edge in edges:
         if edge.u not in node_ids or edge.v not in node_ids:
             raise ValueError("Every road endpoint must reference an existing node.")

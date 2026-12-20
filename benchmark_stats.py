@@ -1,11 +1,3 @@
-"""benchmark_stats.py - comparison statistics for the four-algorithm benchmark.
-
-Standard library + numpy only (matches the project tech stack).
-
-Input shape: results[scenario_id][algorithm] = {"distance": float, "feasible": bool}
-For stochastic algorithms, collapse repeated runs into one entry per scenario
-(e.g. the median-distance run) BEFORE calling these functions.
-"""
 import math
 import numpy as np
 
@@ -13,13 +5,13 @@ EPS = 1e-9
 
 
 def best_known(scenario):
-    """Best feasible distance any algorithm found on one scenario (not a proven optimum)."""
+
     feas = [r["distance"] for r in scenario.values() if r["feasible"]]
     return min(feas) if feas else None
 
 
 def gaps(results, algos):
-    """gap[algo][i] = percent gap to best-known on scenario i; None if infeasible."""
+
     out = {a: [] for a in algos}
     for scenario in results.values():
         ref = best_known(scenario)
@@ -37,7 +29,7 @@ def _same(x, y):
 
 
 def average_ranks(gap, algos):
-    """Mean rank per algorithm (1 = best). Ties share the mean rank; infeasible ranks last."""
+
     n = len(gap[algos[0]])
     totals = {a: 0.0 for a in algos}
     for i in range(n):
@@ -57,8 +49,7 @@ def average_ranks(gap, algos):
 
 
 def sign_test(gap_a, gap_b):
-    """Exact two-sided sign test over paired scenarios.
-    Returns (wins_a, wins_b, ties, p_value). Lower gap wins; infeasible loses."""
+
     wa = wb = ties = 0
     for x, y in zip(gap_a, gap_b):
         x = math.inf if x is None else x
@@ -78,7 +69,7 @@ def sign_test(gap_a, gap_b):
 
 
 def summary(gap, algos):
-    """One row per algorithm: feasibility rate, gap statistics, average rank."""
+
     ranks = average_ranks(gap, algos)
     rows = []
     for a in algos:

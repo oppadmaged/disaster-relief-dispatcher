@@ -52,6 +52,8 @@ class ModelTests(unittest.TestCase):
             SolverConfig(num_trucks=2, truck_capacity=0)
         with self.assertRaises(ValueError):
             SolverConfig(num_trucks=2, truck_capacity=20, cooling_rate=1.0)
+        with self.assertRaises(ValueError):
+            SolverConfig(num_trucks=2, truck_capacity=20, tabu_candidate_size=0)
 
     def test_decode_encode_round_trip(self) -> None:
         config = SolverConfig(num_trucks=2, truck_capacity=10)
@@ -102,6 +104,32 @@ class ModelTests(unittest.TestCase):
             ).routes,
             decoded.routes,
         )
+
+    def test_decoder_allows_empty_trucks_and_minimizes_distance(self) -> None:
+        nodes = [
+            Village(id=0, x=0.0, y=0.0, population=0, demand=0.0),
+            Village(id=1, x=10.0, y=0.0, population=100, demand=10.0),
+            Village(id=2, x=11.0, y=0.0, population=100, demand=10.0),
+            Village(id=3, x=12.0, y=0.0, population=100, demand=10.0),
+        ]
+        coords = [(n.x, n.y) for n in nodes]
+        dm = np.array(
+            [
+                [abs(coords[i][0] - coords[j][0]) for j in range(4)]
+                for i in range(4)
+            ],
+            dtype=float,
+        )
+        scenario = Scenario(
+            nodes=nodes,
+            edges=[],
+            distance_matrix=dm,
+            shortest_paths={},
+            seed=1,
+        )
+        config = SolverConfig(num_trucks=3, truck_capacity=30.0)
+        decoded = decode_giant_tour([1, 2, 3], scenario, config)
+        self.assertEqual(decoded.routes, [[1, 2, 3], [], []])
 
 
 if __name__ == "__main__":

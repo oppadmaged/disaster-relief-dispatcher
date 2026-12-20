@@ -134,13 +134,6 @@ def run_tabu_search(
     callback: ProgressCallback | None = None,
     stop_event: Event | None = None,
 ) -> SolverOutput:
-    """Tabu search with a village-based memory and a sampled candidate list.
-
-    Memory: after a move, the villages it touched may not be moved again for `tabu_tenure` steps
-    (unless the move gives a new best solution). The default tenure scales with the number of villages.
-    Candidate list: each step scores `tabu_candidate_size` random moves instead of all of them, so the same
-    evaluation budget buys many more steps (None = score every move).
-    """
     rng = random.Random(run_seed)
     start_time = time.perf_counter()
     function_evaluations = 0
@@ -180,11 +173,11 @@ def run_tabu_search(
         moves = list_moves(current_state)
         if not moves:
             break
-        if config.tabu_candidate_size:
+        if config.tabu_candidate_size is not None:
             moves = rng.sample(moves, min(config.tabu_candidate_size, len(moves)))
 
-        choice = None    # best move that is allowed
-        fallback = None  # best move overall, used if every sampled move is tabu
+        choice = None
+        fallback = None
         for move in moves:
             if config.max_evaluations is not None and function_evaluations >= config.max_evaluations:
                 break
@@ -192,7 +185,7 @@ def run_tabu_search(
             neighbor_metrics = evaluate_state(neighbor, scenario, config)
             function_evaluations += 1
             key = (neighbor.violations, neighbor.objective_cost)
-            is_tabu = any(tabu_until.get(village, 0) > iteration for village in touched)
+            is_tabu = any(tabu_until.get(village, 0) >= iteration for village in touched)
             if not is_tabu or is_better(neighbor, best_state):
                 if choice is None or key < choice[0]:
                     choice = (key, touched, neighbor, neighbor_metrics)

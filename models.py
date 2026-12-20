@@ -12,7 +12,6 @@ class RoadStatus(str, Enum):
     DAMAGED = "damaged"
     BLOCKED = "blocked"
 
-
 @dataclass(frozen=True)
 class Village:
     id: int
@@ -21,14 +20,12 @@ class Village:
     population: int
     demand: float
 
-
 @dataclass(frozen=True)
 class RoadEdge:
     u: int
     v: int
     status: RoadStatus
     distance: float
-
 
 @dataclass
 class Scenario:
@@ -68,7 +65,6 @@ class Scenario:
     def num_villages(self) -> int:
         return len(self.nodes) - 1
 
-
 @dataclass
 class SolverConfig:
     num_trucks: int
@@ -77,11 +73,11 @@ class SolverConfig:
     max_evaluations: int | None = None
     initial_temp: float = 1000.0
     cooling_rate: float = 0.995
-    tabu_tenure: int | None = None  # None = about 30% of the village count (at least 2)
+    tabu_tenure: int | None = None
     population_size: int = 50
     mutation_rate: float = 0.1
     overload_penalty: float = 10000.0
-    tabu_candidate_size: int | None = 20  # moves scored per tabu step; None = the whole neighborhood
+    tabu_candidate_size: int | None = 20
 
     def __post_init__(self) -> None:
         if self.num_trucks < 1:
@@ -104,6 +100,8 @@ class SolverConfig:
             raise ValueError("mutation_rate must be between 0 and 1.")
         if self.overload_penalty < 0:
             raise ValueError("overload_penalty must not be negative.")
+        if self.tabu_candidate_size is not None and self.tabu_candidate_size < 1:
+            raise ValueError("tabu_candidate_size must be at least 1 or None.")
 
 
 @dataclass
@@ -193,3 +191,4 @@ class BenchmarkSummary:
     std_execution_time: float
     feasibility_rate: float
     mean_capacity_utilization: float
+    converged_runs: int = 0

@@ -8,5 +8,5 @@ patches/
 *.patch
 
 data/
-results/
 benchmark_stats (1).py
+*.db

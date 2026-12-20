@@ -28,7 +28,7 @@ ALGORITHMS = {
 CHARTS = [
     ("mean_distance", "std_distance", "Solution Quality: Mean Feasible Distance", "Distance"),
     ("mean_convergence_evaluations", "std_convergence_evaluations",
-     "Convergence Speed: Evaluations to Get Within 5% of Best", "Function evaluations"),
+     "Convergence Speed: Mean Evals to Within 5% of Best-Found", "Function evaluations"),
     ("mean_execution_time", "std_execution_time", "Execution Time", "Seconds"),
     ("feasibility_rate", None, "Reliability: Share of Feasible Runs", "Feasible runs (0 to 1)"),
 ]
@@ -66,10 +66,10 @@ def summarize_algorithm(algorithm, run_records, quality_target=None):
     """
     outputs = [record["output"] for record in run_records]
     # Law el target rakam wa7ed, nekarraro le kol run.
-    if not isinstance(quality_target, list):
+    if not isinstance(quality_target, (list, tuple)):
         quality_target = [quality_target] * len(outputs)
 
-    # Feasible = el 7elool elly ma feehash ay violations (mafeesh truck shayel aktar men el max capacity).
+    # Feasible = el 7elool elly ma feehash ay violations (mafeesh ay capacity aw route/road constraint broken).
     feasible = [o for o in outputs if o["violations"] == 0]
 
     # Convergence speed: kam evaluation e7tag l7ad ma wesel lel target?
@@ -99,6 +99,7 @@ def summarize_algorithm(algorithm, run_records, quality_target=None):
         mean_capacity_utilization=(
             _mean([o["capacity_utilization"] for o in outputs]) or 0.0
         ),
+        converged_runs=len(speeds),
     )
 
 
@@ -106,7 +107,7 @@ def run_repeated_experiment(scenario_seeds, num_villages, num_trucks, truck_capa
                             config_options=None):
     """Bysha3'al el moqarna 3ala scenario random wa7ed le kol seed."""
     # El settings el default, w law el user eda settings tanya bt-8atty 3aleehom.
-    options = {"max_iterations": 500, "max_evaluations": 5000, **(config_options or {})}
+    options = {"max_evaluations": EQUAL_BUDGET, **(config_options or {})}
     runs = {name: [] for name in ALGORITHMS}  # kol algorithm leeh list b nata2ego
     targets = []
 
@@ -145,12 +146,26 @@ def save_benchmark_results(results, json_path, output_directory):
     names = list(summaries)
 
     for field, std_field, title, ylabel in CHARTS:
-        # El arqam elly hatb2a 3amadat (law None ne7ot 0).
-        values = [summaries[n][field] or 0.0 for n in names]
+        # El arqam elly hatb2a 3amadat (law None ne7ot 0 w nekteb N/A).
+        raw_values = [summaries[n][field] for n in names]
+        values = [v if v is not None else 0.0 for v in raw_values]
         # Error bars = el std, btwarrik el natayeg mtba3tara add eh.
-        errors = [summaries[n][std_field] or 0.0 for n in names] if std_field else None
+        errors = (
+            [summaries[n][std_field] if summaries[n][std_field] is not None else 0.0 for n in names]
+            if std_field
+            else None
+        )
         figure, axis = plt.subplots(figsize=(8, 5))
-        axis.bar(names, values, yerr=errors, capsize=5)
+        bars = axis.bar(names, values, yerr=errors, capsize=5)
+        for idx, (bar, n, raw) in enumerate(zip(bars, names, raw_values)):
+            err = errors[idx] if errors is not None else 0.0
+            y_pos = bar.get_height() + err
+            if raw is None:
+                axis.text(bar.get_x() + bar.get_width() / 2, y_pos, "N/A", ha="center", va="bottom", fontsize=9)
+            elif field == "mean_convergence_evaluations" and "converged_runs" in summaries[n]:
+                conv = summaries[n]["converged_runs"]
+                total = summaries[n]["num_runs"]
+                axis.text(bar.get_x() + bar.get_width() / 2, y_pos, f"{conv}/{total} conv.", ha="center", va="bottom", fontsize=9)
         axis.set_title(title)
         axis.set_ylabel(ylabel)
         axis.tick_params(axis="x", rotation=20)  # nemayel asamy el algorithms 3ashan ma tda5alsh f ba3d
@@ -167,12 +182,13 @@ if __name__ == "__main__":
         num_villages=10,
         num_trucks=4,
         truck_capacity=100.0,
-        # SA settings tuned on separate scenarios (seeds 101-120), not on the 30 reported ones.
         config_options={"initial_temp": 100.0, "cooling_rate": 0.999},
     )
     save_benchmark_results(results, "results/benchmarks/benchmark.json", "results/charts")
     for name, s in results["summaries"].items():
-        print(f"{name}: mean distance {s['mean_distance']}, "
+        mean_d = f"{s['mean_distance']:.2f}" if s["mean_distance"] is not None else "N/A"
+        print(f"{name}: mean distance {mean_d}, "
               f"feasible {s['feasible_runs']}/{s['num_runs']}, "
+              f"converged {s['converged_runs']}/{s['num_runs']}, "
               f"time {s['mean_execution_time']:.3f} s")
     print("Saved results/benchmarks/benchmark.json and charts in results/charts/")
