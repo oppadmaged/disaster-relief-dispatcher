@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 import queue
 import tkinter as tk
 from tkinter import ttk
@@ -7,147 +5,103 @@ from tkinter import ttk
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
+# Kol label leeh esm, w el kalam elly byban feh abl ma ay algorithm yeshta8al.
+DEFAULT_TEXTS = {
+    "distance": "Total Distance: 0.0",
+    "assigned": "Assigned Villages: 0",
+    "fleet_utilization": "Fleet Capacity Utilization: 0.0%",
+    "truck_utilization": "Truck Utilization:",
+    "truck_distances": "Truck Distances:",
+    "violations": "Constraint Violations: 0",
+    "time": "Execution Time: 0.0 s",
+    "evaluations": "Function Evaluations: 0",
+}
+
 
 class DashboardPanel(tk.Frame):
-    def __init__(self, master: tk.Misc) -> None:
+    """Da el dashboard elly 3al yemeen: labels feha el arqam + convergence chart."""
+
+    def __init__(self, master):
         super().__init__(master)
-        self.update_queue: queue.Queue = queue.Queue()
-        self.total_distance_label = ttk.Label(self, text="Total Distance: 0.0")
-        self.assigned_label = ttk.Label(self, text="Assigned Villages: 0")
-        self.fleet_utilization_label = ttk.Label(
-            self,
-            text="Fleet Capacity Utilization: 0.0%",
-        )
-        self.truck_utilization_label = ttk.Label(
-            self,
-            text="Truck Utilization:",
-        )
-        self.truck_distance_label = ttk.Label(
-            self,
-            text="Truck Distances:",
-        )
-        self.violations_label = ttk.Label(self, text="Constraint Violations: 0")
-        self.execution_time_label = ttk.Label(self, text="Execution Time: 0.0 s")
-        self.evaluations_label = ttk.Label(self, text="Function Evaluations: 0")
+        # El queue di zay "sandou2 bosta": el GUI byeb3at feeh el updates w ehna nesta5dem menha.
+        self.update_queue = queue.Queue()
 
-        for label in (
-            self.total_distance_label,
-            self.assigned_label,
-            self.fleet_utilization_label,
-            self.truck_utilization_label,
-            self.truck_distance_label,
-            self.violations_label,
-            self.execution_time_label,
-            self.evaluations_label,
-        ):
-            label.pack(anchor="w", padx=8, pady=2)
+        # Bne3mel el 8 labels b loop, w nesheelhom f dictionary 3ashan nwesal-lohom bel esm.
+        self.labels = {}
+        for name in DEFAULT_TEXTS:
+            self.labels[name] = ttk.Label(self)
+            self.labels[name].pack(anchor="w", padx=8, pady=2)
 
+        # El chart: Figure men matplotlib, w FigureCanvasTkAgg bt7oto gowa tkinter.
         self.figure = Figure(figsize=(4.5, 3.2), dpi=100)
         self.axes = self.figure.add_subplot(111)
-        self.axes.set_title("Convergence")
-        self.axes.set_xlabel("Iteration")
-        self.axes.set_ylabel("Best Total Distance")
         self.canvas = FigureCanvasTkAgg(self.figure, master=self)
         self.canvas.get_tk_widget().pack(fill="both", expand=True, padx=8, pady=8)
-        self.iterations: list[int] = []
-        self.distances: list[float] = []
-        self._draw_count = 0
 
-    def put_update(self, update: tuple) -> None:
+        # El no2at elly hatetrasem: x = iteration, y = a7san distance l7ad delwa2ty.
+        self.iterations = []
+        self.distances = []
+        self.reset()  # nebda2 kol 7aga with zero
+
+    def put_update(self, update):
+        """El GUI byenady di: update = (iteration, metrics dict)."""
         self.update_queue.put(update)
 
-    def poll_queue(self) -> None:
-        latest_update = None
-        for _ in range(self.update_queue.qsize()):
-            try:
-                latest_update = self.update_queue.get_nowait()
-            except queue.Empty:
-                break
-        if latest_update is not None:
-            iteration, metrics = latest_update
-            self._apply_metrics(iteration, metrics)
+    def poll_queue(self):
+        """El GUI byenady di kol 30 ms.
 
-    def _apply_metrics(self, iteration: int, metrics: dict) -> None:
-        best_distance = float(metrics["best_distance"])
-        if not self.iterations or self.iterations[-1] != iteration:
-            self.iterations.append(iteration)
-            self.distances.append(best_distance)
+        Kol update by-zawed no2ta fel chart, w el labels bt-orod a5er update bas.
+        """
+        latest = None
+        # Nefaddy el queue kolaha
+        while not self.update_queue.empty():
+            iteration, metrics = latest = self.update_queue.get_nowait()
+            # Law el iteration gedeed (mesh mtkarar), nezawdo fel chart.
+            if not self.iterations or self.iterations[-1] != iteration:
+                self.iterations.append(iteration)
+                self.distances.append(float(metrics["best_distance"]))
+        # Law gah ay update, n7adth el labels w nersem el chart tany.
+        if latest is not None:
+            self._show_metrics(latest[1])
+            self._draw_chart()
 
-        self.total_distance_label.config(
-            text=f"Total Distance: {best_distance:.2f}"
+    def _show_metrics(self, m):
+        # Nekteb nesbet kol truck f satr wa7ed, masalan "Truck 1: 92.00%, Truck 2: ..."
+        truck_util = ", ".join(
+            f"Truck {i + 1}: {v:.2f}%" for i, v in enumerate(m["truck_capacity_utilization"])
         )
-        self.assigned_label.config(
-            text=(
-                "Assigned Villages: "
-                f"{metrics['assigned_villages']}"
-            )
+        truck_dist = ", ".join(
+            f"Truck {i + 1}: {v:.2f}" for i, v in enumerate(m["truck_distances"])
         )
-        self.fleet_utilization_label.config(
-            text=(
-                "Fleet Capacity Utilization: "
-                f"{metrics['capacity_utilization']:.2f}%"
-            )
-        )
-        truck_utilizations = ", ".join(
-            f"Truck {index + 1}: {value:.2f}%"
-            for index, value in enumerate(metrics["truck_capacity_utilization"])
-        )
-        self.truck_utilization_label.config(
-            text=f"Truck Utilization: {truck_utilizations}"
-        )
-        truck_distances = ", ".join(
-            f"Truck {index + 1}: {value:.2f}"
-            for index, value in enumerate(metrics["truck_distances"])
-        )
-        self.truck_distance_label.config(
-            text=f"Truck Distances: {truck_distances}"
-        )
-        self.violations_label.config(
-            text=f"Constraint Violations: {metrics['violations']}"
-        )
-        self.execution_time_label.config(
-            text=f"Execution Time: {metrics['execution_time']:.3f} s"
-        )
-        self.evaluations_label.config(
-            text=(
-                "Function Evaluations: "
-                f"{metrics['function_evaluations']}"
-            )
-        )
+        # El kalam el gedeed le kol label (:.2f 2 numbers after decimal).
+        texts = {
+            "distance": f"Total Distance: {m['best_distance']:.2f}",
+            "assigned": f"Assigned Villages: {m['assigned_villages']}",
+            "fleet_utilization": f"Fleet Capacity Utilization: {m['capacity_utilization']:.2f}%",
+            "truck_utilization": f"Truck Utilization: {truck_util}",
+            "truck_distances": f"Truck Distances: {truck_dist}",
+            "violations": f"Constraint Violations: {m['violations']}",
+            "time": f"Execution Time: {m['execution_time']:.3f} s", #3 numbers after decimal(time needs to be specific)
+            "evaluations": f"Function Evaluations: {m['function_evaluations']}",
+        }
+        for name, text in texts.items():
+            self.labels[name].config(text=text)
 
-        self._draw_count += 1
-        if (
-            iteration == 0
-            or iteration % 25 == 0
-        ):
-            self.axes.clear()
-            self.axes.plot(self.iterations, self.distances)
-            self.axes.set_title("Convergence")
-            self.axes.set_xlabel("Iteration")
-            self.axes.set_ylabel("Best Total Distance")
-            self.canvas.draw_idle()
-
-    def reset(self) -> None:
-        while True:
-            try:
-                self.update_queue.get_nowait()
-            except queue.Empty:
-                break
-        self.iterations.clear()
-        self.distances.clear()
-        self._draw_count = 0
-        self.total_distance_label.config(text="Total Distance: 0.0")
-        self.assigned_label.config(text="Assigned Villages: 0")
-        self.fleet_utilization_label.config(
-            text="Fleet Capacity Utilization: 0.0%"
-        )
-        self.truck_utilization_label.config(text="Truck Utilization:")
-        self.truck_distance_label.config(text="Truck Distances:")
-        self.violations_label.config(text="Constraint Violations: 0")
-        self.execution_time_label.config(text="Execution Time: 0.0 s")
-        self.evaluations_label.config(text="Function Evaluations: 0")
+    def _draw_chart(self):
+        # Nemsa7 el chart el adeem w nersem el line men el awel.
         self.axes.clear()
+        self.axes.plot(self.iterations, self.distances)
         self.axes.set_title("Convergence")
         self.axes.set_xlabel("Iteration")
         self.axes.set_ylabel("Best Total Distance")
         self.canvas.draw_idle()
+
+    def reset(self):
+        # Reset Button: nefaddy el queue, nemsa7 el no2at, w nerga3 el labels lel zero.
+        while not self.update_queue.empty():
+            self.update_queue.get_nowait()
+        self.iterations.clear()
+        self.distances.clear()
+        for name, text in DEFAULT_TEXTS.items():
+            self.labels[name].config(text=text)
+        self._draw_chart()

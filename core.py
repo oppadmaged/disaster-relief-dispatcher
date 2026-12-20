@@ -291,3 +291,39 @@ def random_neighbor(
         else:
             routes[index][left:right + 1] = reversed(routes[index][left:right + 1])
     return State(routes=routes)
+
+
+def list_moves(state: State) -> list[tuple]:
+    """Every possible move as a small tuple, without building the neighbor states yet."""
+    routes = state.routes
+    moves: list[tuple] = []
+    for source, route in enumerate(routes):
+        for position in range(len(route)):
+            for target in range(len(routes)):
+                if target != source:
+                    for insert_at in range(len(routes[target]) + 1):
+                        moves.append(("relocate", source, position, target, insert_at))
+        for left in range(len(route)):
+            for right in range(left + 1, len(route)):
+                moves.append(("swap", source, left, right))
+                moves.append(("reverse", source, left, right))
+    return moves
+
+
+def apply_move(state: State, move: tuple) -> tuple[State, tuple[int, ...]]:
+    """Return (new state, the villages the move touched). The input state is not changed."""
+    routes = [route[:] for route in state.routes]
+    kind = move[0]
+    if kind == "relocate":
+        _, source, position, target, insert_at = move
+        village_id = routes[source].pop(position)
+        routes[target].insert(insert_at, village_id)
+        touched = (village_id,)
+    else:
+        _, index, left, right = move
+        touched = (routes[index][left], routes[index][right])
+        if kind == "swap":
+            routes[index][left], routes[index][right] = routes[index][right], routes[index][left]
+        else:
+            routes[index][left:right + 1] = reversed(routes[index][left:right + 1])
+    return State(routes=routes), touched

@@ -522,11 +522,13 @@ class DisasterDispatchApp(tk.Tk):
                 latest_update = self.update_queue.get_nowait()
             except queue.Empty:
                 break
+            # Send every progress update to the dashboard, not only the last one.
+            if isinstance(latest_update, tuple) and len(latest_update) == 3:
+                self.dashboard_panel.put_update(latest_update[:2])
 
         if isinstance(latest_update, tuple):
             if len(latest_update) == 3:
                 iteration, metrics, best_state = latest_update
-                self.dashboard_panel.put_update((iteration, metrics))
                 self.draw_map(best_state.routes)
         if isinstance(latest_update, tuple) and latest_update[0] == "output":
             self.running = False

@@ -5,7 +5,7 @@ import random
 import time
 from threading import Event
 
-from core import evaluate_state, get_neighbors, random_neighbor
+from core import apply_move, evaluate_state, list_moves, random_neighbor
 from models import (
     ConvergencePoint,
     EvaluationMetrics,
@@ -184,6 +184,14 @@ def run_tabu_search(
     callback: ProgressCallback | None = None,
     stop_event: Event | None = None,
 ) -> SolverOutput:
+    """Tabu search with a village-based memory and a sampled candidate list.
+
+    Memory: after a move, the villages it touched may not be moved again for `tabu_tenure` steps
+    (unless the move gives a new best solution). The default tenure scales with the number of villages.
+    Candidate list: each step scores `tabu_candidate_size` random moves instead of all of them, so the same
+    evaluation budget buys many more steps (None = score every move).
+    """
+    rng = random.Random(run_seed)
     start_time = time.perf_counter()
     function_evaluations = 0
 
@@ -193,9 +201,8 @@ def run_tabu_search(
     best_state = current_state.copy()
     best_metrics = current_metrics
 
-    tabu_list: list[tuple[tuple[int, ...], ...]] = [
-        tuple(tuple(route) for route in current_state.routes)
-    ]
+    tabu_until: dict[int, int] = {}
+    tenure = config.tabu_tenure or max(2, round(0.3 * len(scenario.villages)))
     convergence_history: list[ConvergencePoint] = [
         {
             "iteration": 0,
@@ -211,49 +218,44 @@ def run_tabu_search(
             current_state.objective_cost,
             best_state,
             best_state.objective_cost,
-            _step_metrics(
-                best_metrics,
-                function_evaluations,
-                start_time,
-            ),
+            _step_metrics(best_metrics, function_evaluations, start_time),
         )
 
     for iteration in range(1, config.max_iterations + 1):
         if stop_event is not None and stop_event.is_set():
             break
-
-        neighbors = get_neighbors(current_state)
-        if not neighbors:
+        if config.max_evaluations is not None and function_evaluations >= config.max_evaluations:
             break
 
-        admissible: list[tuple[State, EvaluationMetrics]] = []
-        for neighbor in neighbors:
-            if (
-                config.max_evaluations is not None
-                and function_evaluations >= config.max_evaluations
-            ):
-                break
+        moves = list_moves(current_state)
+        if not moves:
+            break
+        if config.tabu_candidate_size:
+            moves = rng.sample(moves, min(config.tabu_candidate_size, len(moves)))
 
+        choice = None    # best move that is allowed
+        fallback = None  # best move overall, used if every sampled move is tabu
+        for move in moves:
+            if config.max_evaluations is not None and function_evaluations >= config.max_evaluations:
+                break
+            neighbor, touched = apply_move(current_state, move)
             neighbor_metrics = evaluate_state(neighbor, scenario, config)
             function_evaluations += 1
-            signature = tuple(tuple(route) for route in neighbor.routes)
-            aspiration = _is_better(neighbor, best_state)
-            if signature not in tabu_list or aspiration:
-                admissible.append((neighbor, neighbor_metrics))
+            key = (neighbor.violations, neighbor.objective_cost)
+            is_tabu = any(tabu_until.get(village, 0) > iteration for village in touched)
+            if not is_tabu or _is_better(neighbor, best_state):
+                if choice is None or key < choice[0]:
+                    choice = (key, touched, neighbor, neighbor_metrics)
+            if fallback is None or key < fallback[0]:
+                fallback = (key, touched, neighbor, neighbor_metrics)
 
-        if not admissible:
+        if choice is None:
+            choice = fallback
+        if choice is None:
             break
-
-        current_state, current_metrics = min(
-            admissible,
-            key=lambda item: (
-                item[0].violations,
-                item[0].objective_cost,
-            ),
-        )
-        tabu_list.append(tuple(tuple(route) for route in current_state.routes))
-        if len(tabu_list) > config.tabu_tenure:
-            tabu_list.pop(0)
+        _, touched, current_state, current_metrics = choice
+        for village in touched:
+            tabu_until[village] = iteration + tenure
 
         if _is_better(current_state, best_state):
             best_state = current_state.copy()
@@ -274,11 +276,7 @@ def run_tabu_search(
                 current_state.objective_cost,
                 best_state,
                 best_state.objective_cost,
-                _step_metrics(
-                    best_metrics,
-                    function_evaluations,
-                    start_time,
-                ),
+                _step_metrics(best_metrics, function_evaluations, start_time),
             )
 
     return _make_output(

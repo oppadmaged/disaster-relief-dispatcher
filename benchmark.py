@@ -1,11 +1,9 @@
-from __future__ import annotations
-
 import json
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 
 import matplotlib
-matplotlib.use("Agg")
+matplotlib.use("Agg")  # "Agg" ya3ny save el charts as PNG men gher ma tefta7 new window
 import matplotlib.pyplot as plt
 import numpy as np
 
@@ -13,266 +11,166 @@ from alg1_solvers import run_simulated_annealing, run_tabu_search
 from alg2_solvers import run_genetic_algorithm, run_hill_climbing
 from core import generate_initial_state
 from environment import generate_scenario
-from benchmark_stats import average_ranks, gaps, sign_test, summary
-from models import BenchmarkSummary, Scenario, SolverConfig, SolverOutput
+from models import BenchmarkSummary, SolverConfig
 
-# Every algorithm in a comparison gets the same number of objective evaluations.
+# Kol algorithm yaa5od nafs 3adad el evaluations 3ashan el mokarna tb2a 3adla.
 EQUAL_BUDGET = 5000
 
+# El 4 algorithms:Algo-name -> Algo-function
+ALGORITHMS = {
+    "Simulated Annealing": run_simulated_annealing,
+    "Tabu Search": run_tabu_search,
+    "Hill Climbing": run_hill_climbing,
+    "Genetic Algorithm": run_genetic_algorithm,
+}
 
-def run_comparison(
-    scenario: Scenario,
-    config: SolverConfig,
-    initial_state,
-    run_seed: int = 0,
-    stop_event=None,
-) -> dict[str, SolverOutput]:
-    budget = config.max_evaluations if config.max_evaluations is not None else EQUAL_BUDGET
-    comparison_config = SolverConfig(
-        num_trucks=config.num_trucks,
-        truck_capacity=config.truck_capacity,
-        max_iterations=budget,  # not the limiting factor: evaluations are
-        max_evaluations=budget,
-        initial_temp=config.initial_temp,
-        cooling_rate=config.cooling_rate,
-        tabu_tenure=config.tabu_tenure,
-        population_size=config.population_size,
-        mutation_rate=config.mutation_rate,
-        overload_penalty=config.overload_penalty,
-    )
-    runners = [
-        ("Simulated Annealing", run_simulated_annealing),
-        ("Tabu Search", run_tabu_search),
-        ("Hill Climbing", run_hill_climbing),
-        ("Genetic Algorithm", run_genetic_algorithm),
-    ]
-    results: dict[str, SolverOutput] = {}
-    for offset, (name, runner) in enumerate(runners):
-        results[name] = runner(
-            scenario,
-            comparison_config,
-            initial_state.copy(),
-            run_seed=run_seed + offset,
-            stop_event=stop_event,
-        )
-    return results
+# 4 charts to draw, kol wa7ed: (value to plot, its std or None, el title, el y-axis label)
+CHARTS = [
+    ("mean_distance", "std_distance", "Solution Quality: Mean Feasible Distance", "Distance"),
+    ("mean_convergence_evaluations", "std_convergence_evaluations",
+     "Convergence Speed: Evaluations to Get Within 5% of Best", "Function evaluations"),
+    ("mean_execution_time", "std_execution_time", "Execution Time", "Seconds"),
+    ("feasibility_rate", None, "Reliability: Share of Feasible Runs", "Feasible runs (0 to 1)"),
+]
 
 
-def summarize_algorithm(
-    algorithm: str,
-    run_records: list[dict],
-    quality_target: float | list[float | None] | None = None,
-) -> BenchmarkSummary:
-    feasible = [
-        record
-        for record in run_records
-        if record["output"]["violations"] == 0
-    ]
-    distances = [
-        record["output"]["total_distance"]
-        for record in feasible
-    ]
-    execution_times = [
-        record["output"]["execution_time"]
-        for record in run_records
-    ]
-    convergence_evaluations: list[float] = []
-    if quality_target is None or isinstance(quality_target, (int, float)):
-        targets = [quality_target] * len(run_records)
-    else:
-        targets = list(quality_target)  # one target per scenario, same order as run_records
-    for record, target in zip(run_records, targets):
-        if target is None or record["output"]["violations"] != 0:
+def run_comparison(scenario, config, initial_state, run_seed=0, stop_event=None):
+    """Bysha3'al el 4 algorithms 3ala nafs el scenario w nafs no2tet el bedaya w nafs el budget."""
+    # Law el user ma7addesh max_evaluations, nesta5dem EQUAL_BUDGET.
+    budget = config.max_evaluations or EQUAL_BUDGET
+    # replace() makes a copy of el config, bas bel budget el gedeed (el original mesh bayet8ayar)
+    config = replace(config, max_iterations=budget, max_evaluations=budget)
+    # Dictionary: esm el algorithm -> el natiga beta3to.
+    # initial_state.copy() 3ashan kol algorithm yebda2 men nos5a nedeefa.
+    return {
+        name: solver(scenario, config, initial_state.copy(),
+                     run_seed=run_seed + i, stop_event=stop_event)
+        for i, (name, solver) in enumerate(ALGORITHMS.items())
+    }
+
+
+# Helpers so8ayareen: el mean w el std using numpy, w None law el list fadya.
+def _mean(values):
+    return float(np.mean(values)) if values else None
+
+
+def _std(values):
+    return float(np.std(values)) if values else None
+
+
+def summarize_algorithm(algorithm, run_records, quality_target=None):
+    """Bye7seb el motawaset le algorithm wa7ed 3ala kol el runs.
+
+    quality_target: target distance le kol run (list) aw rakam wa7ed lel kol.
+    El run "converged" 3and awel no2ta tkon feasible w a2al men el target beta3ha.
+    """
+    outputs = [record["output"] for record in run_records]
+    # Law el target rakam wa7ed, nekarraro le kol run.
+    if not isinstance(quality_target, list):
+        quality_target = [quality_target] * len(outputs)
+
+    # Feasible = el 7elool elly ma feehash ay violations (mafeesh truck shayel aktar men el max capacity).
+    feasible = [o for o in outputs if o["violations"] == 0]
+
+    # Convergence speed: kam evaluation e7tag l7ad ma wesel lel target?
+    speeds = []
+    for output, target in zip(outputs, quality_target):
+        if target is None or output["violations"] != 0:
             continue
-        for point in record["output"]["convergence_history"]:
+        for point in output["convergence_history"]:
             if point.get("violations", 1) == 0 and point["best_distance"] <= target:
-                convergence_evaluations.append(float(point["function_evaluations"]))
-                break
-    utilizations = [
-        record["output"]["capacity_utilization"]
-        for record in run_records
-    ]
+                speeds.append(point["function_evaluations"])
+                break  # 5alas la2eena awel mara wesel feeha, nw2af
 
-    num_runs = len(run_records)
-    feasible_runs = len(feasible)
+    distances = [o["total_distance"] for o in feasible]
+    times = [o["execution_time"] for o in outputs]
+    # BenchmarkSummary gaya men models.py (el shared contract )
     return BenchmarkSummary(
         algorithm=algorithm,
-        num_runs=num_runs,
-        feasible_runs=feasible_runs,
-        mean_distance=float(np.mean(distances)) if distances else None,
-        std_distance=float(np.std(distances)) if distances else None,
-        mean_convergence_evaluations=(
-            float(np.mean(convergence_evaluations))
-            if convergence_evaluations
-            else None
+        num_runs=len(outputs),
+        feasible_runs=len(feasible),
+        mean_distance=_mean(distances),
+        std_distance=_std(distances),
+        mean_convergence_evaluations=_mean(speeds),
+        std_convergence_evaluations=_std(speeds),
+        mean_execution_time=_mean(times) or 0.0,
+        std_execution_time=_std(times) or 0.0,
+        feasibility_rate=len(feasible) / len(outputs) if outputs else 0.0,
+        mean_capacity_utilization=(
+            _mean([o["capacity_utilization"] for o in outputs]) or 0.0
         ),
-        std_convergence_evaluations=(
-            float(np.std(convergence_evaluations))
-            if convergence_evaluations
-            else None
-        ),
-        mean_execution_time=float(np.mean(execution_times)),
-        std_execution_time=float(np.std(execution_times)),
-        feasibility_rate=feasible_runs / num_runs if num_runs else 0.0,
-        mean_capacity_utilization=float(np.mean(utilizations)),
     )
 
 
-def run_repeated_experiment(
-    scenario_seeds: list[int],
-    num_villages: int,
-    num_trucks: int,
-    truck_capacity: float,
-    config_options: dict | None = None,
-) -> dict:
-    records: dict[str, list[dict]] = {
-        "Simulated Annealing": [],
-        "Tabu Search": [],
-        "Hill Climbing": [],
-        "Genetic Algorithm": [],
-    }
-    options = config_options or {}
+def run_repeated_experiment(scenario_seeds, num_villages, num_trucks, truck_capacity,
+                            config_options=None):
+    """Bysha3'al el moqarna 3ala scenario random wa7ed le kol seed."""
+    # El settings el default, w law el user eda settings tanya bt-8atty 3aleehom.
+    options = {"max_iterations": 500, "max_evaluations": 5000, **(config_options or {})}
+    runs = {name: [] for name in ALGORITHMS}  # kol algorithm leeh list b nata2ego
+    targets = []
 
-    for scenario_seed in scenario_seeds:
-        scenario = generate_scenario(
-            num_villages,
-            num_trucks,
-            truck_capacity,
-            seed=scenario_seed,
-        )
-        config = SolverConfig(
-            num_trucks=num_trucks,
-            truck_capacity=truck_capacity,
-            max_iterations=options.get("max_iterations", 500),
-            max_evaluations=options.get("max_evaluations", 5000),
-            initial_temp=options.get("initial_temp", 1000.0),
-            cooling_rate=options.get("cooling_rate", 0.995),
-            tabu_tenure=options.get("tabu_tenure", 15),
-            population_size=options.get("population_size", 50),
-            mutation_rate=options.get("mutation_rate", 0.1),
-            overload_penalty=options.get("overload_penalty", 10000.0),
-        )
-        initial_state = generate_initial_state(
-            scenario,
-            config,
-            seed=scenario_seed + 10000,
-        )
-        results = run_comparison(
-            scenario,
-            config,
-            initial_state,
-            run_seed=scenario_seed + 20000,
-        )
-        for algorithm, output in results.items():
-            algorithm_offsets = {
-                "Simulated Annealing": 0,
-                "Tabu Search": 1,
-                "Hill Climbing": 2,
-                "Genetic Algorithm": 3,
-            }
-            records[algorithm].append(
-                {
-                    "scenario_seed": scenario_seed,
-                    "algorithm_seed": (
-                        scenario_seed
-                        + 20000
-                        + algorithm_offsets[algorithm]
-                    ),
-                    "output": output,
-                }
-            )
+    for seed in scenario_seeds:
+        # Nafs el seed = nafs el scenario bezabt (3ashan el natayeg tet3ad).
+        scenario = generate_scenario(num_villages, num_trucks, truck_capacity, seed=seed)
+        config = SolverConfig(num_trucks, truck_capacity, **options)
+        initial_state = generate_initial_state(scenario, config, seed=seed + 10000)
+        results = run_comparison(scenario, config, initial_state, run_seed=seed + 20000)
 
-    # Target per scenario: within 5% of the best feasible distance ANY algorithm found on that scenario.
-    scenario_targets: list[float | None] = []
-    for index in range(len(scenario_seeds)):
-        feasible = [
-            records[name][index]["output"]["total_distance"]
-            for name in records
-            if records[name][index]["output"]["violations"] == 0
-        ]
-        scenario_targets.append(min(feasible) * 1.05 if feasible else None)
-    summaries = {
-        algorithm: asdict(
-            summarize_algorithm(
-                algorithm,
-                run_records,
-                quality_target=scenario_targets,
-            )
-        )
-        for algorithm, run_records in records.items()
-    }
+        # Ne7faz result kol algorithm ma3 el seeds beta3to
+        for i, (name, output) in enumerate(results.items()):
+            runs[name].append({"scenario_seed": seed, "algorithm_seed": seed + 20000 + i,
+                               "output": output})
+        # El target lel scenario da: 5% fo2 a7san distance feasible ay algorithm la2aha.
+        feasible = [o["total_distance"] for o in results.values() if o["violations"] == 0]
+        targets.append(min(feasible) * 1.05 if feasible else None)
 
-    algorithms = list(records)
-    by_scenario = {
-        seed: {
-            name: {
-                "distance": records[name][index]["output"]["total_distance"],
-                "feasible": records[name][index]["output"]["violations"] == 0,
-            }
-            for name in algorithms
-        }
-        for index, seed in enumerate(scenario_seeds)
-    }
-    gap = gaps(by_scenario, algorithms)
-    ranks = average_ranks(gap, algorithms)
-    leader = min(algorithms, key=lambda name: ranks[name])
-    sign_tests = {}
-    for name in algorithms:
-        if name == leader:
-            continue
-        wins_leader, wins_other, ties, p_value = sign_test(gap[leader], gap[name])
-        sign_tests[name] = {
-            "wins_leader": wins_leader,
-            "wins_other": wins_other,
-            "ties": ties,
-            "p_value": p_value,
-        }
-    statistics = {
-        "per_algorithm": summary(gap, algorithms),
-        "best_average_rank": leader,
-        "sign_tests_vs_best_average_rank": sign_tests,
-    }
-    return {
-        "scenario_seeds": scenario_seeds,
-        "runs": records,
-        "summaries": summaries,
-        "statistics": statistics,
-    }
+    # asdict bt7awel el BenchmarkSummary le dictionary 3adi 3ashan yet7efez JSON.
+    summaries = {name: asdict(summarize_algorithm(name, records, targets))
+                 for name, records in runs.items()}
+    return {"scenario_seeds": scenario_seeds, "summaries": summaries, "runs": runs}
 
 
-def save_benchmark_results(
-    results: dict,
-    json_path: str | Path,
-    output_directory: str | Path,
-) -> None:
-    json_destination = Path(json_path)
-    json_destination.parent.mkdir(parents=True, exist_ok=True)
-    serializable = {
-        "scenario_seeds": results["scenario_seeds"],
-        "summaries": results["summaries"],
-        "statistics": results.get("statistics"),
-        "runs": results["runs"],
-    }
-    json_destination.write_text(
-        json.dumps(serializable, indent=2),
-        encoding="utf-8",
-    )
+def save_benchmark_results(results, json_path, output_directory):
+    """Bye7faz kol el natayeg JSON, w bar chart (PNG) le kol metric."""
+    # 1) El JSON (mkdir bt3mel el folder law mesh mawgood).
+    json_path = Path(json_path)
+    json_path.parent.mkdir(parents=True, exist_ok=True)
+    json_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
 
+    # 2) El charts
     directory = Path(output_directory)
     directory.mkdir(parents=True, exist_ok=True)
+    summaries = results["summaries"]
+    names = list(summaries)
 
-    algorithms = list(results["summaries"])
-    distances = [
-        results["summaries"][algorithm]["mean_distance"]
-        if results["summaries"][algorithm]["mean_distance"] is not None
-        else 0.0
-        for algorithm in algorithms
-    ]
-    figure, axis = plt.subplots(figsize=(8, 5))
-    axis.bar(algorithms, distances)
-    axis.set_title("Mean Feasible Fleet Distance")
-    axis.set_ylabel("Distance")
-    axis.tick_params(axis="x", rotation=20)
-    figure.tight_layout()
-    figure.savefig(directory / "mean_distance.png")
-    plt.close(figure)
+    for field, std_field, title, ylabel in CHARTS:
+        # El arqam elly hatb2a 3amadat (law None ne7ot 0).
+        values = [summaries[n][field] or 0.0 for n in names]
+        # Error bars = el std, btwarrik el natayeg mtba3tara add eh.
+        errors = [summaries[n][std_field] or 0.0 for n in names] if std_field else None
+        figure, axis = plt.subplots(figsize=(8, 5))
+        axis.bar(names, values, yerr=errors, capsize=5)
+        axis.set_title(title)
+        axis.set_ylabel(ylabel)
+        axis.tick_params(axis="x", rotation=20)  # nemayel asamy el algorithms 3ashan ma tda5alsh f ba3d
+        figure.tight_layout()
+        figure.savefig(directory / f"{field}.png")
+        plt.close(figure)  # ne2fel el figure 3ashan ne save memory (kol loop bt3mel figure gedeed)
+
+
+if __name__ == "__main__":
+    # El goz2 da byeshta8al bas lama tekteb:  python benchmark.py
+    # Seeds sabta (1 le 10) = nafs el 10 scenarios kol mara, ya3ny el natayeg tet3ad (reproducible).
+    results = run_repeated_experiment(
+        scenario_seeds=list(range(1, 11)),
+        num_villages=10,
+        num_trucks=4,
+        truck_capacity=100.0,
+    )
+    save_benchmark_results(results, "results/benchmarks/benchmark.json", "results/charts")
+    for name, s in results["summaries"].items():
+        print(f"{name}: mean distance {s['mean_distance']}, "
+              f"feasible {s['feasible_runs']}/{s['num_runs']}, "
+              f"time {s['mean_execution_time']:.3f} s")
+    print("Saved results/benchmarks/benchmark.json and charts in results/charts/")

@@ -11,3 +11,5 @@ Team chat messages.txt
 data/
 results/
 fixes.patch
+tabu_fix.patch
+benchmark_stats (1).py

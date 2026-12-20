@@ -1,10 +1,9 @@
-import json
 import random
 import unittest
 from unittest import mock
 
 import benchmark
-from benchmark import run_comparison, run_repeated_experiment, summarize_algorithm
+from benchmark import run_comparison, summarize_algorithm
 from core import generate_initial_state, random_neighbor
 from environment import generate_scenario
 from models import SolverConfig, State
@@ -78,25 +77,6 @@ class ConvergenceTargetTests(unittest.TestCase):
         record = self._record([(1, 130.0), (50, 104.0)])
         result = summarize_algorithm("X", [record], quality_target=105.0)
         self.assertEqual(result.mean_convergence_evaluations, 50.0)
-
-
-class StatisticsTests(unittest.TestCase):
-    def test_experiment_reports_ranks_and_sign_tests_as_json(self) -> None:
-        results = run_repeated_experiment(
-            scenario_seeds=[1, 2, 3, 4],
-            num_villages=6,
-            num_trucks=2,
-            truck_capacity=60.0,
-            config_options={"max_evaluations": 200, "population_size": 8},
-        )
-        stats = results["statistics"]
-        json.dumps(stats)  # must be serialisable
-        self.assertEqual(len(stats["per_algorithm"]), 4)
-        self.assertIn(stats["best_average_rank"], results["summaries"])
-        self.assertEqual(len(stats["sign_tests_vs_best_average_rank"]), 3)
-        for test in stats["sign_tests_vs_best_average_rank"].values():
-            self.assertEqual(test["wins_leader"] + test["wins_other"] + test["ties"], 4)
-            self.assertTrue(0.0 <= test["p_value"] <= 1.0)
 
 
 if __name__ == "__main__":

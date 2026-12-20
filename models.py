@@ -77,10 +77,11 @@ class SolverConfig:
     max_evaluations: int | None = None
     initial_temp: float = 1000.0
     cooling_rate: float = 0.995
-    tabu_tenure: int = 15
+    tabu_tenure: int | None = None  # None = about 30% of the village count (at least 2)
     population_size: int = 50
     mutation_rate: float = 0.1
     overload_penalty: float = 10000.0
+    tabu_candidate_size: int | None = 20  # moves scored per tabu step; None = the whole neighborhood
 
     def __post_init__(self) -> None:
         if self.num_trucks < 1:
@@ -95,7 +96,7 @@ class SolverConfig:
             raise ValueError("initial_temp must not be negative.")
         if not 0 < self.cooling_rate < 1:
             raise ValueError("cooling_rate must be between 0 and 1.")
-        if self.tabu_tenure < 1:
+        if self.tabu_tenure is not None and self.tabu_tenure < 1:
             raise ValueError("tabu_tenure must be at least 1.")
         if self.population_size < 1:
             raise ValueError("population_size must be at least 1.")
