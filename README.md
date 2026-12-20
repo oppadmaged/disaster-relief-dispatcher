@@ -11,7 +11,7 @@ A Python desktop app for planning relief deliveries from a depot to affected vil
 
 ## Run
 
-Requires Python 3.10 or later and Tkinter.
+Developed and tested with Python 3.12 and Tkinter.
 
 ```bash
 python3 -m venv .venv

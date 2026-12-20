@@ -9,7 +9,7 @@ from typing import Literal
 
 from alg1_solvers import run_simulated_annealing, run_tabu_search
 from alg2_solvers import run_genetic_algorithm, run_hill_climbing
-from benchmark import run_comparison
+from benchmark import EQUAL_BUDGET, run_comparison
 from core import generate_initial_state
 from dashboard import DashboardPanel
 from environment import (
@@ -117,6 +117,10 @@ class DisasterDispatchApp(tk.Tk):
                 text=text,
                 command=command,
             ).grid(row=1, column=column, padx=3, pady=2)
+        ttk.Label(
+            self.control_panel,
+            text=f"Comparison: {EQUAL_BUDGET:,} evaluations per algorithm",
+        ).grid(row=0, column=13, columnspan=len(buttons), sticky="w", padx=3, pady=2)
 
         self.generate_scenario()
         self.after(30, self.poll_queue)
@@ -381,14 +385,37 @@ class DisasterDispatchApp(tk.Tk):
                 ),
             )
 
-    def run_algorithm(self) -> None:
+    def _prepare_run(self) -> tuple[Scenario, SolverConfig, State] | None:
         if self.running:
-            return
+            return None
         scenario = self.scenario
         initial_state = self.initial_state
         if scenario is None or initial_state is None:
-            return
+            return None
         config = self._config()
+        valid, reason = validate_fleet_capacity(
+            scenario,
+            config.num_trucks,
+            config.truck_capacity,
+        )
+        if not valid:
+            messagebox.showerror("Invalid fleet capacity", reason)
+            return None
+        if len(initial_state.routes) != config.num_trucks:
+            initial_state = generate_initial_state(
+                scenario,
+                config,
+                seed=scenario.seed,
+            )
+            self.initial_state = initial_state
+            self.draw_map(initial_state.routes)
+        return scenario, config, initial_state
+
+    def run_algorithm(self) -> None:
+        prepared = self._prepare_run()
+        if prepared is None:
+            return
+        scenario, config, initial_state = prepared
         algorithm = self.algorithm_combo.get()
         runners = {
             "Simulated Annealing": run_simulated_annealing,
@@ -429,13 +456,10 @@ class DisasterDispatchApp(tk.Tk):
         threading.Thread(target=execute, daemon=True).start()
 
     def run_comparison(self) -> None:
-        if self.running:
+        prepared = self._prepare_run()
+        if prepared is None:
             return
-        scenario = self.scenario
-        initial_state = self.initial_state
-        if scenario is None or initial_state is None:
-            return
-        config = self._config()
+        scenario, config, initial_state = prepared
         self.running = True
         self.run_generation += 1
         generation = self.run_generation
