@@ -161,12 +161,14 @@ def save_benchmark_results(results, json_path, output_directory):
 
 if __name__ == "__main__":
     # El goz2 da byeshta8al bas lama tekteb:  python benchmark.py
-    # Seeds sabta (1 le 10) = nafs el 10 scenarios kol mara, ya3ny el natayeg tet3ad (reproducible).
+    # Seeds sabta (1 le 30) = nafs el 30 scenarios kol mara, ya3ny el natayeg tet3ad (reproducible).
     results = run_repeated_experiment(
-        scenario_seeds=list(range(1, 11)),
+        scenario_seeds=list(range(1, 31)),
         num_villages=10,
         num_trucks=4,
         truck_capacity=100.0,
+        # SA settings tuned on separate scenarios (seeds 101-120), not on the 30 reported ones.
+        config_options={"initial_temp": 100.0, "cooling_rate": 0.999},
     )
     save_benchmark_results(results, "results/benchmarks/benchmark.json", "results/charts")
     for name, s in results["summaries"].items():

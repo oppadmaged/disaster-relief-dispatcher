@@ -94,14 +94,10 @@ def validate_fleet_capacity(
         state_key = (index, tuple(sorted(remaining_capacity, reverse=True)))
         if state_key in memo:
             return memo[state_key]
-        tried: set[int] = set()
         for truck_index in sorted(
             range(num_trucks),
             key=lambda position: remaining_capacity[position],
         ):
-            if truck_index in tried:
-                continue
-            tried.add(truck_index)
             if remaining_capacity[truck_index] >= demand:
                 remaining_capacity[truck_index] -= demand
                 if place_villages(index + 1):

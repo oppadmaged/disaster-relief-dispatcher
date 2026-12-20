@@ -1,10 +1,75 @@
 from __future__ import annotations
 
 import random
+import time
 
 import numpy as np
 
-from models import EvaluationMetrics, Scenario, SolverConfig, State
+from models import (
+    ConvergencePoint,
+    EvaluationMetrics,
+    Scenario,
+    SolverConfig,
+    SolverOutput,
+    State,
+    StepMetrics,
+)
+
+
+def is_better(candidate: State, incumbent: State) -> bool:
+    return (
+        candidate.violations,
+        candidate.objective_cost,
+    ) < (
+        incumbent.violations,
+        incumbent.objective_cost,
+    )
+
+
+def step_metrics(
+    best_metrics: EvaluationMetrics,
+    function_evaluations: int,
+    start_time: float,
+) -> StepMetrics:
+    return {
+        "best_distance": best_metrics["total_distance"],
+        "function_evaluations": function_evaluations,
+        "truck_distances": best_metrics["truck_distances"],
+        "assigned_villages": best_metrics["assigned_villages"],
+        "capacity_utilization": best_metrics["capacity_utilization"],
+        "truck_capacity_utilization": best_metrics["truck_capacity_utilization"],
+        "violations": best_metrics["violations"],
+        "execution_time": time.perf_counter() - start_time,
+    }
+
+
+def make_output(
+    algorithm: str,
+    best_state: State,
+    best_metrics: EvaluationMetrics,
+    convergence_history: list[ConvergencePoint],
+    execution_time: float,
+    function_evaluations: int,
+) -> SolverOutput:
+    village_to_truck = {
+        village_id: truck_index
+        for truck_index, route in enumerate(best_state.routes)
+        for village_id in route
+    }
+    return {
+        "algorithm": algorithm,
+        "truck_routes": [route[:] for route in best_state.routes],
+        "village_to_truck": village_to_truck,
+        "total_distance": best_metrics["total_distance"],
+        "truck_distances": best_metrics["truck_distances"],
+        "assigned_villages": best_metrics["assigned_villages"],
+        "capacity_utilization": best_metrics["capacity_utilization"],
+        "truck_capacity_utilization": best_metrics["truck_capacity_utilization"],
+        "violations": best_metrics["violations"],
+        "convergence_history": convergence_history,
+        "execution_time": execution_time,
+        "function_evaluations": function_evaluations,
+    }
 
 
 def encode_state(state: State) -> list[int]:
@@ -77,11 +142,7 @@ def decode_giant_tour(
                 best_overload = candidate_overload
                 best_boundaries = candidate_boundaries
 
-        if start == len(villages):
-            remaining_boundaries = (start,) * trucks_left
-            memo[key] = (0.0, remaining_boundaries)
-        else:
-            memo[key] = (best_overload, best_boundaries)
+        memo[key] = (best_overload, best_boundaries)
         return memo[key]
 
     _, boundaries = partition(0, config.num_trucks)

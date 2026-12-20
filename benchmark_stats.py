@@ -94,25 +94,6 @@ def summary(gap, algos):
     return rows
 
 
-def evals_to_target(history, ref, tol=0.05):
-    """history = [(evaluations, best_feasible_distance_so_far or None), ...] in order.
-    Evaluations needed to get within tol of the best-known distance; None if never."""
-    for evals, best in history:
-        if best is not None and best <= ref * (1 + tol):
-            return evals
-    return None
-
-
-def gap_at_fraction(history, ref, budget, frac=0.10):
-    """Percent gap reached once frac * budget evaluations were used (early efficiency)."""
-    cutoff = frac * budget
-    best = None
-    for evals, d in history:
-        if evals <= cutoff and d is not None:
-            best = d
-    return None if best is None else 100.0 * (best - ref) / ref
-
-
 def _selftest():
     ok = lambda d, f=True: {"distance": d, "feasible": f}
     res = {1: {"A": ok(100), "B": ok(100), "C": ok(105), "D": ok(90, False)}}
@@ -123,10 +104,6 @@ def _selftest():
     assert sign_test([0] * 10, [1] * 10) == (10, 0, 0, 2 / 1024)
     wa, wb, t, p = sign_test([0] * 7 + [1] * 3, [1] * 7 + [0] * 3)
     assert (wa, wb, t) == (7, 3, 0) and abs(p - 0.34375) < 1e-12
-    hist = [(10, None), (100, 130.0), (500, 104.0), (1000, 101.0)]
-    assert evals_to_target(hist, 100.0) == 500
-    gap = gap_at_fraction(hist, 100.0, 1000, 0.10)
-    assert gap is not None and abs(gap - 30.0) < 1e-9
     print("self-test passed")
 
 

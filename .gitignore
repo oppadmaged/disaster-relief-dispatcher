@@ -12,4 +12,6 @@ data/
 results/
 fixes.patch
 tabu_fix.patch
+cleanup.patch
+dedupe_helpers.patch
 benchmark_stats (1).py
