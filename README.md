@@ -26,11 +26,10 @@ Generate or load a scenario, choose an algorithm, then select **Run Algorithm**.
 
 ## Benchmark
 
-Run the 30-scenario comparison benchmark (saves `results/benchmarks/benchmark.json` and charts in `results/charts/`), then compute paired ranks and sign-test statistics (`results/benchmarks/statistics.json`):
+Run the 30-scenario comparison benchmark (saves `results/benchmarks/benchmark.json` and charts in `results/charts/`).
 
 ```bash
 python benchmark.py
-python analyze_results.py
 ```
 
 The benchmark runs all four algorithms on seeds 1–30 with 10 villages, 4 trucks (capacity 100), a 5,000-evaluation budget, and Simulated Annealing tuned to `initial_temp=100.0`, `cooling_rate=0.999`.
