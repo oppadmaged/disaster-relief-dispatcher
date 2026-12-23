@@ -166,7 +166,7 @@ def decode_giant_tour(
                 best_cost = candidate_cost
                 best_boundaries = (end,) + rest_boundaries
 
-        memo[key] = (*best_cost, best_boundaries)
+        memo[key] = (best_cost[0], best_cost[1], best_cost[2], best_boundaries)
         return memo[key]
 
     _, _, _, boundaries = partition(0, config.num_trucks)
