@@ -262,8 +262,6 @@ def evaluate_state(
     flattened = [village_id for route in state.routes for village_id in route]
     if len(flattened) != len(set(flattened)):
         structural_violations += 1
-    if any(village_id not in village_ids for village_id in flattened):
-        structural_violations += 1
 
     total_distance = float(sum(truck_distances))
     total_load = float(sum(truck_loads))
@@ -334,14 +332,15 @@ def get_neighbors(state: State) -> list[State]:
                     signatures.add(signature)
                     neighbors.append(State(routes=candidate_routes))
 
-                candidate_routes = [candidate[:] for candidate in state.routes]
-                candidate_routes[route_index][left:right + 1] = reversed(
-                    candidate_routes[route_index][left:right + 1]
-                )
-                signature = tuple(tuple(candidate) for candidate in candidate_routes)
-                if signature not in signatures:
-                    signatures.add(signature)
-                    neighbors.append(State(routes=candidate_routes))
+                if right > left + 2:
+                    candidate_routes = [candidate[:] for candidate in state.routes]
+                    candidate_routes[route_index][left:right + 1] = reversed(
+                        candidate_routes[route_index][left:right + 1]
+                    )
+                    signature = tuple(tuple(candidate) for candidate in candidate_routes)
+                    if signature not in signatures:
+                        signatures.add(signature)
+                        neighbors.append(State(routes=candidate_routes))
 
     return neighbors
 

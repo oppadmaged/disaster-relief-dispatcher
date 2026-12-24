@@ -41,6 +41,8 @@ class DisasterDispatchApp(tk.Tk):
         self.control_panel.pack(side="top", fill="x", padx=8, pady=8)
         self.canvas = tk.Canvas(self, bg="white")
         self.canvas.pack(side="left", fill="both", expand=True, padx=8, pady=8)
+        self._last_routes: list[list[int]] | None = None
+        self.canvas.bind("<Configure>", lambda _e: self.draw_map(self._last_routes))
         self.dashboard_panel = DashboardPanel(self)
         self.dashboard_panel.pack(side="right", fill="both", padx=8, pady=8)
 
@@ -72,7 +74,7 @@ class DisasterDispatchApp(tk.Tk):
             "Cooling rate",
             500,
             999,
-            995,
+            985
         )
         self.iterations_scale = self._scale(
             "Iterations",
@@ -302,6 +304,7 @@ class DisasterDispatchApp(tk.Tk):
         return x, y
 
     def draw_map(self, routes: list[list[int]] | None = None) -> None:
+        self._last_routes = routes
         self.canvas.delete("all")
         if self.scenario is None:
             return
