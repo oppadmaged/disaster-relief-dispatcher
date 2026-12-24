@@ -12,3 +12,6 @@ benchmark_stats (1).py
 *.db
 
 *.mp4
+
+myGui.py
+/.vscode

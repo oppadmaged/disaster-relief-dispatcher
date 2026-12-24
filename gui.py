@@ -5,6 +5,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 import json
+import math
 from typing import Literal
 
 from alg1_solvers import run_simulated_annealing, run_tabu_search
@@ -27,7 +28,7 @@ class DisasterDispatchApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("Disaster Relief Aid Truck Dispatcher")
-        self.geometry("1280x760")
+        self.geometry("1520x760")
 
         self.scenario: Scenario | None = None
         self.initial_state: State | None = None
@@ -36,6 +37,10 @@ class DisasterDispatchApp(tk.Tk):
         self.stop_event = threading.Event()
         self.update_queue: queue.Queue = queue.Queue()
         self.truck_colors = ["#1f77b4", "#2ca02c", "#9467bd", "#8c564b", "#17becf"]
+        self._last_solution_routes: list[list[int]] | None = None
+        self._animation_active = False
+        self._animation_after_id: str | None = None
+        self._animation_states: list[dict] = []
         self.control_column = 0
 
         self.control_panel = ttk.Frame(self)
@@ -84,6 +89,26 @@ class DisasterDispatchApp(tk.Tk):
             5000,
             500,
         )
+        self.animation_speed_scale = self._scale(
+            "Animation speed",
+            1,
+            10,
+            5,
+        )
+
+        ttk.Label(self.control_panel, text="Truck simulation").grid(
+            row=0,
+            column=10,
+            padx=4,
+            pady=2,
+        )
+        self.simulate_button = ttk.Button(
+            self.control_panel,
+            text="Simulate Trucks",
+            command=self.simulate_trucks,
+            state="disabled",
+        )
+        self.simulate_button.grid(row=1, column=10, padx=3, pady=2)
 
         ttk.Label(self.control_panel, text="Algorithm").grid(
             row=0,
@@ -130,7 +155,7 @@ class DisasterDispatchApp(tk.Tk):
         self.after(30, self.poll_queue)
 
     def open_manual_scenario(self) -> None:
-        if self.running:
+        if self.running or self._animation_active:
             return
         if self._manual_window is not None and self._manual_window.winfo_exists():
             self._manual_window.lift()
@@ -269,7 +294,7 @@ class DisasterDispatchApp(tk.Tk):
         )
 
     def generate_scenario(self) -> None:
-        if self.running:
+        if self.running or self._animation_active:
             return
         config = self._config()
         seed = None
@@ -288,7 +313,7 @@ class DisasterDispatchApp(tk.Tk):
         self.draw_map()
 
     def load_scenario(self) -> None:
-        if self.running:
+        if self.running or self._animation_active:
             return
         path = filedialog.askopenfilename(
             title="Load disaster scenario",
@@ -410,8 +435,158 @@ class DisasterDispatchApp(tk.Tk):
                 ),
             )
 
+        if self._animation_active:
+            self._draw_animated_trucks()
+
+    def _route_node_ids(self, route: list[int]) -> list[int]:
+        if self.scenario is None:
+            return []
+        route_stops = [0] + route + [0]
+        node_ids = [0]
+        for source, target in zip(route_stops, route_stops[1:]):
+            path = self.scenario.shortest_paths[source][target]
+            if path:
+                node_ids.extend(path[1:])
+        return node_ids
+
+    def _route_points(self, node_ids: list[int]) -> list[tuple[float, float]]:
+        if self.scenario is None:
+            return []
+        return [
+            self._canvas_position(self.scenario.nodes[node_id])
+            for node_id in node_ids
+        ]
+
+    def _point_on_route(
+        self,
+        points: list[tuple[float, float]],
+        progress: float,
+    ) -> tuple[float, float, float]:
+        if not points:
+            return 0.0, 0.0, 0.0
+        if len(points) == 1:
+            return points[0][0], points[0][1], 0.0
+
+        segment_lengths = [
+            math.hypot(end[0] - start[0], end[1] - start[1])
+            for start, end in zip(points, points[1:])
+        ]
+        total_length = sum(segment_lengths)
+        if total_length <= 0:
+            return points[0][0], points[0][1], 0.0
+
+        remaining = min(1.0, max(0.0, progress)) * total_length
+        for index, segment_length in enumerate(segment_lengths):
+            start = points[index]
+            end = points[index + 1]
+            if remaining <= segment_length or index == len(segment_lengths) - 1:
+                if segment_length <= 0:
+                    return end[0], end[1], total_length
+                ratio = min(1.0, remaining / segment_length)
+                x = start[0] + (end[0] - start[0]) * ratio
+                y = start[1] + (end[1] - start[1]) * ratio
+                return x, y, total_length
+            remaining -= segment_length
+
+        return points[-1][0], points[-1][1], total_length
+
+    def _draw_animated_trucks(self) -> None:
+        if self.scenario is None:
+            return
+        for state in self._animation_states:
+            points = self._route_points(state["nodes"])
+            x, y, _ = self._point_on_route(points, state["progress"])
+            color = self.truck_colors[state["truck_index"] % len(self.truck_colors)]
+            state["body"] = self.canvas.create_rectangle(
+                x - 12,
+                y - 8,
+                x + 12,
+                y + 8,
+                fill=color,
+                outline="white",
+                width=1,
+            )
+            state["label"] = self.canvas.create_text(
+                x,
+                y,
+                text=f"T{state['truck_index'] + 1}",
+                fill="white",
+                font=("TkDefaultFont", 7, "bold"),
+            )
+
+    def simulate_trucks(self) -> None:
+        if self.running or self._animation_active or self._last_solution_routes is None:
+            return
+
+        self._animation_states = []
+        for truck_index, route in enumerate(self._last_solution_routes):
+            self._animation_states.append(
+                {
+                    "truck_index": truck_index,
+                    "nodes": self._route_node_ids(route),
+                    "progress": 0.0,
+                    "body": None,
+                    "label": None,
+                }
+            )
+
+        self._animation_active = True
+        self._set_controls("disabled")
+        self.animation_speed_scale.configure(state="normal")
+        self.draw_map(self._last_solution_routes)
+        self._animate_trucks()
+
+    def _animate_trucks(self) -> None:
+        if not self._animation_active or self.scenario is None:
+            return
+
+        speed_level = int(self.animation_speed_scale.get())
+        pixels_per_frame = 1.0 + speed_level * 0.75
+        all_finished = True
+
+        for state in self._animation_states:
+            points = self._route_points(state["nodes"])
+            _, _, total_length = self._point_on_route(points, state["progress"])
+            if total_length > 0:
+                state["progress"] = min(
+                    1.0,
+                    state["progress"] + pixels_per_frame / total_length,
+                )
+            else:
+                state["progress"] = 1.0
+
+            x, y, _ = self._point_on_route(points, state["progress"])
+            self.canvas.coords(
+                state["body"],
+                x - 12,
+                y - 8,
+                x + 12,
+                y + 8,
+            )
+            self.canvas.coords(state["label"], x, y)
+            if state["progress"] < 1.0:
+                all_finished = False
+
+        if all_finished:
+            self._animation_active = False
+            self._animation_after_id = None
+            self._set_controls("normal")
+            return
+
+        self._animation_after_id = self.after(30, self._animate_trucks)
+
+    def _cancel_truck_animation(self) -> None:
+        if self._animation_after_id is not None:
+            try:
+                self.after_cancel(self._animation_after_id)
+            except tk.TclError:
+                pass
+        self._animation_after_id = None
+        self._animation_active = False
+        self._animation_states = []
+
     def _prepare_run(self) -> tuple[Scenario, SolverConfig, State] | None:
-        if self.running:
+        if self.running or self._animation_active:
             return None
         scenario = self.scenario
         initial_state = self.initial_state
@@ -449,6 +624,9 @@ class DisasterDispatchApp(tk.Tk):
             "Genetic Algorithm": run_genetic_algorithm,
         }
         runner = runners[algorithm]
+        self._cancel_truck_animation()
+        self._last_solution_routes = None
+        self.draw_map(self.initial_state.routes if self.initial_state is not None else None)
         self.running = True
         self.run_generation += 1
         generation = self.run_generation
@@ -485,6 +663,9 @@ class DisasterDispatchApp(tk.Tk):
         if prepared is None:
             return
         scenario, config, initial_state = prepared
+        self._cancel_truck_animation()
+        self._last_solution_routes = None
+        self.draw_map(initial_state.routes)
         self.running = True
         self.run_generation += 1
         generation = self.run_generation
@@ -505,9 +686,13 @@ class DisasterDispatchApp(tk.Tk):
         threading.Thread(target=execute, daemon=True).start()
 
     def stop_running(self) -> None:
-        if not self.running:
+        if self._animation_active:
+            self._cancel_truck_animation()
+            self._set_controls("normal")
+            self.draw_map(self._last_solution_routes)
             return
-        self.stop_event.set()
+        if self.running:
+            self.stop_event.set()
 
     def show_comparison(self, results: dict) -> None:
         window = tk.Toplevel(self)
@@ -541,6 +726,8 @@ class DisasterDispatchApp(tk.Tk):
 
     def reset_simulation(self) -> None:
         self.stop_event.set()
+        self._cancel_truck_animation()
+        self._last_solution_routes = None
         self.run_generation += 1
         self.running = False
         self._set_controls("normal")
@@ -563,6 +750,13 @@ class DisasterDispatchApp(tk.Tk):
                 if isinstance(descendant, tk.Scale):
                     descendant.configure(state=state)
         self.algorithm_combo.configure(state="disabled" if state == "disabled" else "readonly")
+        self.simulate_button.configure(
+            state=(
+                "normal"
+                if state == "normal" and self._last_solution_routes is not None
+                else "disabled"
+            )
+        )
 
     def poll_queue(self) -> None:
         latest_update = None
@@ -580,8 +774,11 @@ class DisasterDispatchApp(tk.Tk):
                 self.draw_map(best_state.routes)
         if isinstance(latest_update, tuple) and latest_update[0] == "output":
             self.running = False
+            self._last_solution_routes = [
+                list(route) for route in latest_update[1]["truck_routes"]
+            ]
             self._set_controls("normal")
-            self.draw_map(latest_update[1]["truck_routes"])
+            self.draw_map(self._last_solution_routes)
         if isinstance(latest_update, tuple) and latest_update[0] == "comparison":
             self.running = False
             self._set_controls("normal")
