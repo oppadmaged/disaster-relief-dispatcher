@@ -14,6 +14,7 @@ from core import generate_initial_state
 from dashboard import DashboardPanel
 from environment import (
     build_scenario,
+    euclidean_distance,
     generate_scenario,
     load_scenario,
     save_scenario,
@@ -42,6 +43,7 @@ class DisasterDispatchApp(tk.Tk):
         self.canvas = tk.Canvas(self, bg="white")
         self.canvas.pack(side="left", fill="both", expand=True, padx=8, pady=8)
         self._last_routes: list[list[int]] | None = None
+        self._manual_window: tk.Toplevel | None = None
         self.canvas.bind("<Configure>", lambda _e: self.draw_map(self._last_routes))
         self.dashboard_panel = DashboardPanel(self)
         self.dashboard_panel.pack(side="right", fill="both", padx=8, pady=8)
@@ -130,18 +132,30 @@ class DisasterDispatchApp(tk.Tk):
     def open_manual_scenario(self) -> None:
         if self.running:
             return
+        if self._manual_window is not None and self._manual_window.winfo_exists():
+            self._manual_window.lift()
+            self._manual_window.focus_force()
+            return
 
         window = tk.Toplevel(self)
+        self._manual_window = window
         window.title("Manual Scenario JSON")
         window.geometry("720x520")
 
         instructions = (
-            "Provide nodes and edges. The depot must have id 0 and demand 0.\n"
-            "Road status must be available, damaged, or blocked."
+            "Provide nodes (x, y in 0-100) and edges. Depot must have id 0 and demand 0.\n"
+            "Road status: available, damaged, or blocked. Distance is auto-calculated if omitted."
         )
         ttk.Label(window, text=instructions).pack(anchor="w", padx=10, pady=8)
-        text = tk.Text(window, wrap="none")
-        text.pack(fill="both", expand=True, padx=10, pady=8)
+
+        text_frame = ttk.Frame(window)
+        text_frame.pack(fill="both", expand=True, padx=10, pady=8)
+        scrollbar = ttk.Scrollbar(text_frame, orient="vertical")
+        scrollbar.pack(side="right", fill="y")
+        text = tk.Text(text_frame, wrap="none", yscrollcommand=scrollbar.set)
+        text.pack(side="left", fill="both", expand=True)
+        scrollbar.config(command=text.yview)
+
         text.insert(
             "1.0",
             json.dumps(
@@ -152,9 +166,9 @@ class DisasterDispatchApp(tk.Tk):
                         {"id": 2, "x": 80, "y": 70, "population": 700, "demand": 25},
                     ],
                     "edges": [
-                        {"u": 0, "v": 1, "status": "available", "distance": 36.0},
-                        {"u": 0, "v": 2, "status": "available", "distance": 36.0},
-                        {"u": 1, "v": 2, "status": "available", "distance": 72.0},
+                        {"u": 0, "v": 1, "status": "available"},
+                        {"u": 0, "v": 2, "status": "available"},
+                        {"u": 1, "v": 2, "status": "blocked"},
                     ],
                     "seed": 101,
                 },
@@ -166,15 +180,28 @@ class DisasterDispatchApp(tk.Tk):
             try:
                 payload = json.loads(text.get("1.0", "end"))
                 nodes = [Village(**node) for node in payload["nodes"]]
-                edges = [
-                    RoadEdge(
-                        u=edge["u"],
-                        v=edge["v"],
-                        status=RoadStatus(edge["status"]),
-                        distance=float(edge["distance"]),
+                if nodes and nodes[0].demand != 0:
+                    raise ValueError("Depot demand must be 0.")
+                if any(not (0 <= n.x <= 100 and 0 <= n.y <= 100) for n in nodes):
+                    raise ValueError("Node x and y coordinates must be between 0 and 100.")
+                node_map = {node.id: node for node in nodes}
+                edges = []
+                for edge in payload["edges"]:
+                    dist = (
+                        float(edge["distance"])
+                        if edge.get("distance") is not None
+                        else euclidean_distance(node_map[edge["u"]], node_map[edge["v"]])
                     )
-                    for edge in payload["edges"]
-                ]
+                    if dist <= 0:
+                        raise ValueError("Road distance must be greater than zero.")
+                    edges.append(
+                        RoadEdge(
+                            u=edge["u"],
+                            v=edge["v"],
+                            status=RoadStatus(edge["status"]),
+                            distance=dist,
+                        )
+                    )
                 scenario = build_scenario(
                     nodes,
                     edges,
@@ -187,12 +214,10 @@ class DisasterDispatchApp(tk.Tk):
                     config.truck_capacity,
                 )
                 if not valid:
-                    messagebox.showerror(
-                        "Invalid fleet capacity",
-                        reason,
-                    )
+                    messagebox.showerror("Invalid fleet capacity", reason)
                     return
                 self.scenario = scenario
+                self.num_villages_scale.set(scenario.num_villages)
                 self.initial_state = generate_initial_state(
                     scenario,
                     config,
@@ -202,10 +227,7 @@ class DisasterDispatchApp(tk.Tk):
                 self.draw_map()
                 window.destroy()
             except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
-                messagebox.showerror(
-                    "Invalid scenario",
-                    str(error),
-                )
+                messagebox.showerror("Invalid scenario", str(error))
 
         ttk.Button(window, text="Apply", command=apply_scenario).pack(pady=8)
 
