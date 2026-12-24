@@ -149,13 +149,11 @@ class StepMetrics(TypedDict):
     violations: int
     execution_time: float
 
-
 class ConvergencePoint(TypedDict):
     iteration: int
     function_evaluations: int
     best_distance: float
     violations: int
-
 
 class SolverOutput(TypedDict):
     algorithm: str
@@ -171,12 +169,10 @@ class SolverOutput(TypedDict):
     execution_time: float
     function_evaluations: int
 
-
 ProgressCallback: TypeAlias = Callable[
     [int, State, float, State, float, StepMetrics],
     None,
 ]
-
 
 @dataclass
 class BenchmarkSummary:

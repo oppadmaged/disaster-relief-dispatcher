@@ -84,20 +84,20 @@ def validate_fleet_capacity(scenario: Scenario, num_trucks: int, truck_capacity:
     def place_villages(index: int) -> bool:
         if index == len(sorted_demands):
             return True
-        demand = sorted_demands[index]
+        
         state_key = (index, tuple(sorted(remaining_capacity, reverse=True)))
         if state_key in memo:
             return memo[state_key]
-        for truck_index in sorted(
-            range(num_trucks),
-            key=lambda position: remaining_capacity[position],
-        ):
+        
+        demand = sorted_demands[index]
+        for truck_index in sorted(range(num_trucks), key=lambda position: remaining_capacity[position]):
             if remaining_capacity[truck_index] >= demand:
                 remaining_capacity[truck_index] -= demand
                 if place_villages(index + 1):
                     memo[state_key] = True
                     return True
                 remaining_capacity[truck_index] += demand
+
         memo[state_key] = False
         return False
 
@@ -106,12 +106,7 @@ def validate_fleet_capacity(scenario: Scenario, num_trucks: int, truck_capacity:
     return False, "Village demands cannot be partitioned among the trucks."
 
 
-def generate_scenario(
-    num_villages: int,
-    num_trucks: int,
-    truck_capacity: float,
-    seed: int | None = None,
-) -> Scenario:
+def generate_scenario(num_villages: int, num_trucks: int, truck_capacity: float, seed: int | None = None) -> Scenario:
     if num_villages < 1:
         raise ValueError("num_villages must be at least 1.")
     if num_trucks < 1:
