@@ -256,30 +256,12 @@ class DisasterDispatchApp(tk.Tk):
 
         ttk.Button(window, text="Apply", command=apply_scenario).pack(pady=8)
 
-    def _scale(
-        self,
-        label: str,
-        minimum: int,
-        maximum: int,
-        default: int,
-    ) -> tk.Scale:
+    def _scale(self, label: str, minimum: int, maximum: int, default: int) -> tk.Scale:
         frame = ttk.Frame(self.control_panel)
-        frame.grid(
-            row=0,
-            rowspan=2,
-            column=self.control_column,
-            padx=3,
-            pady=2,
-        )
+        frame.grid(row=0, rowspan=2, column=self.control_column, padx=3, pady=2)
         self.control_column += 1
         ttk.Label(frame, text=label).pack()
-        scale = tk.Scale(
-            frame,
-            from_=minimum,
-            to=maximum,
-            orient="horizontal",
-            resolution=1,
-        )
+        scale = tk.Scale(frame, from_=minimum, to=maximum, orient="horizontal", resolution=1)
         scale.set(default)
         scale.pack()
         return scale

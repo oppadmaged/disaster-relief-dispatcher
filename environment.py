@@ -15,11 +15,8 @@ def euclidean_distance(first: Village, second: Village) -> float:
     return math.hypot(first.x - second.x, first.y - second.y)
 
 
-def build_scenario(
-    nodes: list[Village],
-    edges: list[RoadEdge],
-    seed: int | None = None,
-) -> Scenario:
+def build_scenario(nodes: list[Village], edges: list[RoadEdge], seed: int | None = None) -> Scenario:
+    
     if not nodes:
         raise ValueError("Scenario must contain a depot.")
     if nodes[0].id != 0:
@@ -44,7 +41,9 @@ def build_scenario(
 
     length_dict = dict(nx.all_pairs_dijkstra_path_length(graph))
     path_dict = dict(nx.all_pairs_dijkstra_path(graph))
+
     size = len(nodes)
+
     distance_matrix = np.full((size, size), np.inf, dtype=float)
     shortest_paths: dict[int, dict[int, list[int]]] = {
         node_id: {} for node_id in graph.nodes
@@ -65,11 +64,8 @@ def build_scenario(
     )
 
 
-def validate_fleet_capacity(
-    scenario: Scenario,
-    num_trucks: int,
-    truck_capacity: float,
-) -> tuple[bool, str]:
+def validate_fleet_capacity(scenario: Scenario, num_trucks: int, truck_capacity: float) -> tuple[bool, str]:
+    
     if num_trucks < 1:
         return False, "The fleet must contain at least one truck."
     if truck_capacity <= 0:
@@ -132,13 +128,17 @@ def generate_scenario(
         nodes = [Village(id=0, x=50.0, y=50.0, population=0, demand=0.0)]
         max_village_demand = max(1, int(truck_capacity * 0.5))
         for village_id in range(1, num_villages + 1):
+            population = rng.randint(100, 3000)
+            severity = rng.uniform(0.8, 1.2)
+            raw_demand = (population / 3000.0) * max_village_demand * severity
+            demand = float(max(1, min(max_village_demand, round(raw_demand))))
             nodes.append(
                 Village(
                     id=village_id,
                     x=rng.uniform(5.0, 95.0),
                     y=rng.uniform(5.0, 95.0),
-                    population=rng.randint(100, 3000),
-                    demand=float(rng.randint(1, max_village_demand)),
+                    population=population,
+                    demand=demand,
                 )
             )
 
